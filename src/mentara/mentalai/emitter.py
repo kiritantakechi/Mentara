@@ -254,7 +254,7 @@ def _team(team: TeamType) -> str:
         ("Aggressive", _FLAG[conduct.aggressive]),
         ("Suicide", _FLAG[conduct.suicide]),
         ("Priority", str(_PRIORITY[conduct.urgent])),
-        ("Max", str(team.max_teams)),
+        ("Max", str(team.teams_max)),
         ("TechLevel", "0"),
         ("Group", "-1"),
         ("OnTransOnly", "no"),

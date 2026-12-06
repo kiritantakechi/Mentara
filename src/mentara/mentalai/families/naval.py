@@ -88,19 +88,6 @@ _RIVER_PINCER: Final[Combo] = Combo(
 )
 
 
-def _emit_naval(
-    ctx: PlanContext, squad: Squad, gate: Gate, weight: int, *, hunts_ships: bool
-) -> Iterator[Order]:
-    if not hunts_ships:
-        yield from on_call(squad, gate, weight)
-        return
-    gates = (
-        (f"{squad.label} vs {shipyard}", Gate.enemy_owns(shipyard))
-        for shipyard in ctx.shipyards
-    )
-    yield from answering(squad, gates, weight, step=_PREY_STEP)
-
-
 def fleets(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Surface fleets, sub-hunter packs and coastal bombardments."""
     for spec in _FLEETS:
@@ -125,21 +112,6 @@ def fleets(ctx: PlanContext, country: Country) -> Iterator[Order]:
             )
 
 
-def _sails_to_fight(unit: Unit) -> bool:
-    excluded = RESERVED_ROLES - {Role.TRANSPORT}
-    return (
-        unit.has(Role.NAVAL)
-        and bool(unit.roles & COMBAT_ROLES)
-        and not unit.roles & excluded
-    )
-
-
-def _fleet_for(ship: Unit) -> _FleetSpec:
-    if NAVAL_ARTILLERY.fits(ship):
-        return _BOMBARDMENT
-    return _NAVY if ship.firepower.building > 0 else _SUB_HUNT
-
-
 def flotillas(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Per-warship flotillas for line, bombardment or sub-hunt."""
     for index, (unit, tier) in enumerate(
@@ -157,6 +129,34 @@ def flotillas(ctx: PlanContext, country: Country) -> Iterator[Order]:
             Doctrine.ASSAULT,
         )
         yield from _emit_naval(ctx, squad, gate, 40, hunts_ships=spec.hunts_ships)
+
+
+def _emit_naval(
+    ctx: PlanContext, squad: Squad, gate: Gate, weight: int, *, hunts_ships: bool
+) -> Iterator[Order]:
+    if not hunts_ships:
+        yield from on_call(squad, gate, weight)
+        return
+    gates = (
+        (f"{squad.label} vs {shipyard}", Gate.enemy_owns(shipyard))
+        for shipyard in ctx.shipyards
+    )
+    yield from answering(squad, gates, weight, step=_PREY_STEP)
+
+
+def _sails_to_fight(unit: Unit) -> bool:
+    excluded = RESERVED_ROLES - {Role.TRANSPORT}
+    return (
+        unit.has(Role.NAVAL)
+        and bool(unit.roles & COMBAT_ROLES)
+        and not unit.roles & excluded
+    )
+
+
+def _fleet_for(ship: Unit) -> _FleetSpec:
+    if NAVAL_ARTILLERY.fits(ship):
+        return _BOMBARDMENT
+    return _NAVY if ship.firepower.building > 0 else _SUB_HUNT
 
 
 def amphibious_raids(ctx: PlanContext, country: Country) -> Iterator[Order]:

@@ -26,9 +26,9 @@ import tempfile
 import zlib
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
-from typing import Final, Protocol, assert_never
+from typing import Final, Protocol, assert_never, final
 lazy from collections.abc import Buffer, Callable, Sequence
 
 from mentara._mix_crypto import (
@@ -183,7 +183,7 @@ _U32_4_LE: Final[struct.Struct] = struct.Struct("<4I")
 _U16_3_LE: Final[struct.Struct] = struct.Struct("<HHH")
 
 
-class MIXStrategy(StrEnum):
+class MIXStrategy(Enum):
     """Supported MIX archive parsing and decryption strategies."""
 
     STANDARD = "S1:standard"
@@ -220,6 +220,7 @@ class MIXProbeKind(StrEnum):
         }
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MIXContext:
     """Decryption context shared across MIX archive operations."""
@@ -228,6 +229,7 @@ class MIXContext:
     mvmx_secret_hex: str | None = None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MIXEntry:
     """Single file record inside a MIX archive index."""
@@ -237,6 +239,7 @@ class MIXEntry:
     size: int
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MIXArchiveOp:
     """Overlay `.patch.mix` binary archive merged by entry ID."""
@@ -246,6 +249,7 @@ class MIXArchiveOp:
     layer_label: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MIXFileOp:
     """Loose file injected or replaced in a virtual `.mix` archive."""
@@ -255,6 +259,7 @@ class MIXFileOp:
     layer_label: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MIXPatchOp:
     """Declarative text patch targeting an entry in a `.mix` archive."""
@@ -266,6 +271,7 @@ class MIXPatchOp:
 type MIXOp = MIXArchiveOp | MIXFileOp | MIXPatchOp
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ParsedMIX:
     """Parsed and decrypted MIX archive metadata and index."""
@@ -633,6 +639,7 @@ def compose_mix_archive(
 # ----------------------------------------------------------------------
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _MVMXChunk:
     index: int
@@ -643,6 +650,7 @@ class _MVMXChunk:
     cipher_size: int
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _MVMXStreamSpec:
     data_key: bytes
@@ -664,6 +672,7 @@ class _ByteSource(Protocol):
     def find(self, needle: bytes, start: int, end: int | None = None) -> int: ...
 
 
+@final
 class _MmapSource:
     """Zero-copy `mmap`-backed `_ByteSource` for files on disk."""
 
@@ -689,6 +698,7 @@ class _MmapSource:
         return self._mapping.find(needle, start, limit)
 
 
+@final
 class _MemorySource:
     """In-memory `bytes`-backed `_ByteSource` for nested MIX files."""
 
@@ -713,6 +723,7 @@ class _MemorySource:
         return self._data.find(needle, start, limit)
 
 
+@final
 class _MVMXSource:
     """Random-access chunk-decrypting `_ByteSource` for MVMXV1."""
 
@@ -1097,6 +1108,7 @@ def _looks_like_count_or_shifted(source: _ByteSource) -> bool:
 # ----------------------------------------------------------------------
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _ParseScope:
     source: _ByteSource
@@ -1297,6 +1309,7 @@ def _apply_leaf_member_ops(
 
 
 # Mutable assembly state scoped to a single compose_mix_archive call.
+@final
 @dataclass(slots=True)
 class _ComposedMIXState:
     parsed_archives: list[ParsedMIX]
@@ -1700,9 +1713,9 @@ def _write_standard_mix_to_stream(
         detail = f"too many MIX entries ({len(index_order)} > {_MIX_ENTRIES_MAX})"
         raise OverlayError.invalid_mix(diag_path, detail)
 
-    total_body = sum(size for _, size in layout.values())
+    body_size = sum(size for _, size in layout.values())
     header_and_index = bytearray(_NEW_HEADER_BYTES + _ENTRY_BYTES * len(index_order))
-    _HDR_NEW_STRUCT.pack_into(header_and_index, 0, 0, len(index_order), total_body)
+    _HDR_NEW_STRUCT.pack_into(header_and_index, 0, 0, len(index_order), body_size)
     for idx, entry_id in enumerate(index_order):
         out_offset, out_size = layout[entry_id]
         _IDX_STRUCT.pack_into(
@@ -2220,7 +2233,7 @@ def _try_sanitize(
         body_offset,
         frozenset(carved[0]),
     )
-    max_end = max((item.offset + item.size for item in clean), default=0)
+    end_max = max((item.offset + item.size for item in clean), default=0)
     lmd_names, lmd_order, lmd_game = _extract_lmd(
         _LMDExtractRequest(
             source=source,
@@ -2235,7 +2248,7 @@ def _try_sanitize(
         strategy=MIXStrategy.SANITIZE,
         flags=flags,
         body_offset=body_offset,
-        body_size=max_end,
+        body_size=end_max,
         entries=tuple(clean),
         lmd_names=frozendict(lmd_names),
         lmd_order=lmd_order,
@@ -2299,7 +2312,7 @@ def _try_count_recover(
                 body_offset,
                 frozenset(carved[0]),
             )
-            max_end = max(
+            end_max = max(
                 (item.offset + item.size for item in clean),
                 default=0,
             )
@@ -2317,7 +2330,7 @@ def _try_count_recover(
                 strategy=MIXStrategy.COUNT_RECOVER,
                 flags=0 if index_start == base + _NEW_HEADER_BYTES else None,
                 body_offset=body_offset,
-                body_size=max_end,
+                body_size=end_max,
                 entries=tuple(clean),
                 lmd_names=frozendict(lmd_names),
                 lmd_order=lmd_order,
@@ -2380,7 +2393,7 @@ def _pick_best_index_prefix(
         score = in_bounds_count * 100 - out_of_bounds_count * 500
         if any(item.offset == 0 for item in subset):
             score += 500
-        max_end = max(
+        end_max = max(
             (
                 item.offset + item.size
                 for item in subset
@@ -2389,7 +2402,7 @@ def _pick_best_index_prefix(
             ),
             default=0,
         )
-        if body_offset + max_end in {limit, limit - _SHA1_BYTES}:
+        if body_offset + end_max in {limit, limit - _SHA1_BYTES}:
             score += 2000
         if any(
             item.id == LMD_ID
@@ -2534,6 +2547,7 @@ def _matches_mix_header(head: bytes, head_length: int, size: int) -> bool:
     return False
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _IntervalContext:
     source: _ByteSource
@@ -2685,6 +2699,7 @@ def _solve_interval_component(
     return out
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _LMDExtractRequest:
     source: _ByteSource

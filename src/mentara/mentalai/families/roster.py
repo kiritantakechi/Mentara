@@ -49,35 +49,6 @@ __all__ = [
 ]
 
 
-def _fighting_hero(unit: Unit) -> bool:
-    return unit.has(Role.HERO) and bool(unit.roles & COMBAT_ROLES)
-
-
-def _fights_on_ground(unit: Unit) -> bool:
-    return bool(unit.roles & COMBAT_ROLES) and not unit.roles & (
-        RESERVED_ROLES | OFF_GROUND_ROLES
-    )
-
-
-def _ground_deployer(unit: Unit) -> bool:
-    return unit.has(Role.DEPLOYER) and not unit.roles & OFF_GROUND_ROLES
-
-
-def _armed_carrier(unit: Unit) -> bool:
-    excluded = OFF_GROUND_ROLES | {Role.HARVESTER, Role.MCV, Role.HERO}
-    return (
-        unit.kind is Kind.VEHICLE
-        and unit.has(Role.TRANSPORT)
-        and bool(unit.roles & COMBAT_ROLES)
-        and unit.size_limit > 0
-        and not unit.roles & excluded
-    )
-
-
-def _charger(unit: Unit) -> bool:
-    return unit.has(Role.CHARGER) and not unit.has(Role.HERO)
-
-
 _HERO_ESCORT: Final[Seats] = (
     (COMBAT_HERO, 1),
     (VANGUARD, 2),
@@ -90,7 +61,9 @@ _DEPLOYER_RANK: Final[int] = 2
 def heroes(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Hero-led assault escorts and Construction Yard decapitations."""
     casts = country.front_casts
-    for index, (unit, tier) in enumerate(roster(ctx, country, _fighting_hero), start=1):
+    for index, (unit, tier) in enumerate(
+        roster(ctx, country, _is_fighting_hero), start=1
+    ):
         gate = from_tier(country, tier)
         if gate is None:
             continue
@@ -114,9 +87,13 @@ def heroes(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             script,
             Doctrine.ASSAULT,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 40)
+
+
+def _is_fighting_hero(unit: Unit) -> bool:
+    return unit.has(Role.HERO) and bool(unit.roles & COMBAT_ROLES)
 
 
 def deployers(ctx: PlanContext, country: Country) -> Iterator[Order]:
@@ -124,7 +101,7 @@ def deployers(ctx: PlanContext, country: Country) -> Iterator[Order]:
     forward = tactics.forward_deployment()
     home = tactics.home_emplacement()
     for index, (unit, tier) in enumerate(
-        roster(ctx, country, _ground_deployer), start=1
+        roster(ctx, country, _is_ground_deployer), start=1
     ):
         gate = from_tier(country, tier)
         if gate is None:
@@ -145,9 +122,13 @@ def deployers(ctx: PlanContext, country: Country) -> Iterator[Order]:
             alone(unit, count),
             home,
             Doctrine.HOLD,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 10)
+
+
+def _is_ground_deployer(unit: Unit) -> bool:
+    return unit.has(Role.DEPLOYER) and not unit.roles & OFF_GROUND_ROLES
 
 
 def saboteurs(ctx: PlanContext, country: Country) -> Iterator[Order]:
@@ -177,6 +158,46 @@ _MOUNT_STEP: Final[int] = 10
 _MOUNTS_MAX: Final[int] = 9
 
 
+def mounted_carriers(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    """Gunner IFVs, open-topped carriers and mechanised APCs."""
+    casts = country.front_casts
+    aboard = tactics.mounted_assault(casts)
+    on_foot = tactics.mechanised_assault(casts)
+    for index, (unit, tier) in enumerate(
+        roster(ctx, country, _is_armed_carrier), start=1
+    ):
+        stays = bool(unit.roles & {Role.GUNNER, Role.OPEN_TOPPED})
+        mounts = tuple(_carrier_mounts(ctx, country, unit, tier))[:_MOUNTS_MAX]
+        for place, mount in enumerate(mounts, start=1):
+            crew = (
+                Member(_CARRIERS_PER_SQUAD, unit, VANGUARD.rank),
+                *(Member(count, rider, rank) for count, rider, rank in mount.riders),
+            )
+            gate = unlocked_by(country, crew)
+            if gate is None:
+                continue
+            squad = Squad(
+                Series.CARRIER.at(_MOUNT_STEP * index + place),
+                f"Mounted {unit.id} {mount.label}",
+                crew,
+                aboard if stays else on_foot,
+                Doctrine.ASSAULT,
+                teams_max=mount.teams_max,
+            )
+            yield from on_call(squad, gate, mount.weight)
+
+
+def _is_armed_carrier(unit: Unit) -> bool:
+    excluded = OFF_GROUND_ROLES | {Role.HARVESTER, Role.MCV, Role.HERO}
+    return (
+        unit.kind is Kind.VEHICLE
+        and unit.has(Role.TRANSPORT)
+        and bool(unit.roles & COMBAT_ROLES)
+        and unit.size_limit > 0
+        and not unit.roles & excluded
+    )
+
+
 def _aboard_firepower(carrier: Unit, rider: Unit) -> Firepower:
     if carrier.has(Role.GUNNER):
         return carrier.mounts.get(rider.seat_mode) or carrier.firepower
@@ -194,7 +215,7 @@ class _CarrierMount:
 
     riders: tuple[tuple[int, Unit, int], ...]
     weight: int
-    max_teams: int = 2
+    teams_max: int = 2
 
     @property
     def label(self) -> str:
@@ -253,34 +274,7 @@ def _carrier_mounts(
     escort = _CARRIERS_PER_SQUAD * _seat_room(carrier, first) - 1
     if hero is not None and escort > 0:
         riders = ((1, hero, INFANTRY_HERO.rank), (escort, first, SCREEN.rank))
-        yield _CarrierMount(riders, _HERO_MOUNT_WEIGHT, max_teams=1)
-
-
-def mounted_carriers(ctx: PlanContext, country: Country) -> Iterator[Order]:
-    """Gunner IFVs, open-topped carriers and mechanised APCs."""
-    casts = country.front_casts
-    aboard = tactics.mounted_assault(casts)
-    on_foot = tactics.mechanised_assault(casts)
-    for index, (unit, tier) in enumerate(roster(ctx, country, _armed_carrier), start=1):
-        stays = bool(unit.roles & {Role.GUNNER, Role.OPEN_TOPPED})
-        mounts = tuple(_carrier_mounts(ctx, country, unit, tier))[:_MOUNTS_MAX]
-        for place, mount in enumerate(mounts, start=1):
-            crew = (
-                Member(_CARRIERS_PER_SQUAD, unit, VANGUARD.rank),
-                *(Member(count, rider, rank) for count, rider, rank in mount.riders),
-            )
-            gate = unlocked_by(country, crew)
-            if gate is None:
-                continue
-            squad = Squad(
-                Series.CARRIER.at(_MOUNT_STEP * index + place),
-                f"Mounted {unit.id} {mount.label}",
-                crew,
-                aboard if stays else on_foot,
-                Doctrine.ASSAULT,
-                max_teams=mount.max_teams,
-            )
-            yield from on_call(squad, gate, mount.weight)
+        yield _CarrierMount(riders, _HERO_MOUNT_WEIGHT, teams_max=1)
 
 
 _CHARGE_BUDGET: Final[int] = 2800
@@ -292,7 +286,7 @@ def charges(ctx: PlanContext, country: Country) -> Iterator[Order]:
     curtain = country.curtain
     casts = tuple(group for group in country.front_casts if group != curtain)
     low, high = _CHARGE_COUNTS
-    for index, (unit, tier) in enumerate(roster(ctx, country, _charger), start=1):
+    for index, (unit, tier) in enumerate(roster(ctx, country, _is_charger), start=1):
         naval = unit.has(Role.NAVAL)
         factory = Factory.SHIPYARD if naval else Factory.BARRACKS
         gate = from_tier(country, tier, factory=factory)
@@ -315,9 +309,13 @@ def charges(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             tactics.curtain_charge(unit.aim, casts, curtain),
             Doctrine.BEELINE,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, Gate(Condition.IRON_CURTAIN_CHARGED), 120)
+
+
+def _is_charger(unit: Unit) -> bool:
+    return unit.has(Role.CHARGER) and not unit.has(Role.HERO)
 
 
 def leftovers(
@@ -342,3 +340,9 @@ def leftovers(
             Doctrine.HUNT,
         )
         yield from on_call(squad, gate, 25)
+
+
+def _fights_on_ground(unit: Unit) -> bool:
+    return bool(unit.roles & COMBAT_ROLES) and not unit.roles & (
+        RESERVED_ROLES | OFF_GROUND_ROLES
+    )

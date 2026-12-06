@@ -305,7 +305,7 @@ class Squad:
         members: Its member types, the leader's first.
         script: What it does.
         doctrine: How its kind of squad behaves.
-        max_teams: How many may exist at once (`Max`).
+        teams_max: How many may exist at once (`Max`).
     """
 
     number: int
@@ -313,7 +313,7 @@ class Squad:
     members: Crew
     script: Script
     doctrine: Conduct
-    max_teams: int = 2
+    teams_max: int = 2
 
     def __post_init__(self) -> None:
         """Reject a crew no TaskForce can hold.
@@ -433,7 +433,7 @@ class TeamType:
         name: Display name.
         task_force: Its TaskForce ID.
         script: Its ScriptType ID.
-        max_teams: How many may exist at once per house (`Max`).
+        teams_max: How many may exist at once per house (`Max`).
         conduct: How the team behaves.
     """
 
@@ -441,7 +441,7 @@ class TeamType:
     name: str
     task_force: str
     script: str
-    max_teams: int
+    teams_max: int
     conduct: Conduct
 
 

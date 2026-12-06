@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final, final
 
 import pytest
 
@@ -32,23 +33,23 @@ from mentara.patcher import (
     load_patch,
 )
 
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-CONFIG_PATH = PROJECT_DIR / "mentara.toml"
-BASE_LAYER = "overlays/base"
-PHOBOS_LAYER = "overlays/phobos"
-ENHANCE_LAYER = "overlays/enhance"
+PROJECT_DIR: Final = Path(__file__).resolve().parents[1]
+CONFIG_PATH: Final = PROJECT_DIR / "mentara.toml"
+BASE_LAYER: Final = "overlays/base"
+PHOBOS_LAYER: Final = "overlays/phobos"
+ENHANCE_LAYER: Final = "overlays/enhance"
 # Bottom to top; each layer assumes the ones below it.
-LAYERS = (BASE_LAYER, PHOBOS_LAYER, ENHANCE_LAYER)
-_ENGINE_SUFFIXES = frozenset({".dll", ".exe", ".edb", ".pdb"})
-_HIDE_VERSION_RE = re.compile(r"-HideVersionWarning=([^\s\"'`,\]]+)")
-_EXPANSION_MIX_RE = re.compile(r"expandmo\d{2}\.mix")
+LAYERS: Final = (BASE_LAYER, PHOBOS_LAYER, ENHANCE_LAYER)
+_ENGINE_SUFFIXES: Final = frozenset({".dll", ".exe", ".edb", ".pdb"})
+_HIDE_VERSION_RE: Final = re.compile(r"-HideVersionWarning=([^\s\"'`,\]]+)")
+_EXPANSION_MIX_RE: Final = re.compile(r"expandmo\d{2}\.mix")
 # `syringe.hook(address, "Name", size, body)` in a hook DLL's sources.
-_SYRINGE_HOOK_RE = re.compile(
+_SYRINGE_HOOK_RE: Final = re.compile(
     r'syringe\.hook\(\s*(0x[0-9A-Fa-f]+),\s*"(\w+)",\s*(\d+),'
 )
-_HOOK_SECTION = ".syhks00"
+_HOOK_SECTION: Final = ".syhks00"
 # Syringe's hookdecl is 16-byte aligned: address, size, name, padding.
-_HOOK_STRIDE = 16
+_HOOK_STRIDE: Final = 16
 
 type _Hook = tuple[int, str, int]
 
@@ -89,6 +90,7 @@ def _c_string(image: bytes, offset: int) -> str:
     return image[offset : image.index(b"\0", offset)].decode("ascii")
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _Section:
     name: str
@@ -240,7 +242,7 @@ def _ini_sections(layer: str, target: str) -> dict[str, tuple[INIKeyOp, ...]]:
 
 # Mental Omega shapes that a layer's own anim draws again (Image=). The
 # tests cannot open the game's archives, so each was checked in game.
-_REUSED_GAME_SHAPES = frozenset({"nukeball"})
+_REUSED_GAME_SHAPES: Final = frozenset({"nukeball"})
 
 
 @pytest.mark.parametrize("layer", LAYERS)
@@ -273,7 +275,7 @@ def test_registered_animations_ship_their_art(layer: str) -> None:
 
 # Phobos loads a type's settings only if its list names it; a type that
 # is merely referenced is created with every default (Enumerable.h).
-_PHOBOS_TYPE_LISTS: dict[str, tuple[str, ...]] = {
+_PHOBOS_TYPE_LISTS: Final[dict[str, tuple[str, ...]]] = {
     "attacheffecttypes": (
         "attacheffect.attachtypes",
         "attacheffect.removetypes",
@@ -328,7 +330,7 @@ def test_phobos_types_are_registered_and_defined(depth: int) -> None:
 
 # Objects the layers add (named Phobos* or Enhance*) and the YR list
 # each kind must appear in; ExtraWarheads ignores an unlisted warhead.
-_YR_TYPE_LISTS: dict[str, tuple[str, ...]] = {
+_YR_TYPE_LISTS: Final[dict[str, tuple[str, ...]]] = {
     "weapontypes": (
         "primary",
         "secondary",
@@ -341,7 +343,7 @@ _YR_TYPE_LISTS: dict[str, tuple[str, ...]] = {
     "warheads": ("warhead", "extrawarheads", "sw.warhead"),
     "projectiles": ("projectile",),
 }
-_NEW_OBJECT_RE = re.compile(r"(?i)(phobos|enhance)\w*")
+_NEW_OBJECT_RE: Final = re.compile(r"(?i)(phobos|enhance)\w*")
 
 
 @pytest.mark.parametrize("depth", range(1, len(LAYERS) + 1))
@@ -371,8 +373,8 @@ def test_added_weapons_warheads_and_projectiles_are_listed(depth: int) -> None:
 # The engine stores a type's ID in 24 characters. Ares reports a longer
 # section or list entry as a fatal error and keeps it truncated, so the
 # truncated type loses every setting its section gives it.
-_ENGINE_INIS = ("rulesmo", "artmo", "aimo")
-_MAX_TYPE_ID_LENGTH = 24
+_ENGINE_INIS: Final = ("rulesmo", "artmo", "aimo")
+_TYPE_ID_LENGTH_MAX: Final = 24
 
 
 @pytest.mark.parametrize("target", _ENGINE_INIS)
@@ -385,7 +387,7 @@ def test_type_ids_fit_the_engine(layer: str, target: str) -> None:
         for op in ops
         if isinstance(op, INIAppend)
     }
-    too_long = sorted(name for name in names if len(name) > _MAX_TYPE_ID_LENGTH)
+    too_long = sorted(name for name in names if len(name) > _TYPE_ID_LENGTH_MAX)
     assert not too_long, (layer, target, too_long)
 
 

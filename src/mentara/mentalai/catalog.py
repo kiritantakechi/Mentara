@@ -7,7 +7,7 @@ changes.
 """
 
 from dataclasses import dataclass, replace
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import Final, assert_never, final
 lazy from collections.abc import Iterable, Iterator, Mapping
 
@@ -47,8 +47,8 @@ class Kind(StrEnum):
     AIRCRAFT = "AircraftTypes"
 
 
-class Factory(StrEnum):
-    """`StrEnum` because display and diagnostic text names factories."""
+class Factory(Enum):
+    """The kind of building a unit is produced from."""
 
     BARRACKS = "barracks"
     WAR_FACTORY = "war factory"
@@ -57,15 +57,18 @@ class Factory(StrEnum):
 
 
 class Aim(StrEnum):
-    """`StrEnum` naming the target class a unit hurts most."""
+    """The target class a unit hurts most.
+
+    `StrEnum` because script names in the INI carry each value.
+    """
 
     BUILDINGS = "buildings"
     VEHICLES = "vehicles"
     INFANTRY = "infantry"
 
 
-class Role(StrEnum):
-    """`StrEnum` for symmetric role tags derived from rules data."""
+class Role(Enum):
+    """A trait of a unit, read from the rules, that slots select on."""
 
     # Domain and locomotion.
     AIRBORNE = "airborne"
@@ -603,12 +606,12 @@ class _Weapon:
         return self.damage * self.burst
 
     @property
-    def active(self) -> bool:
+    def is_active(self) -> bool:
         """Whether the weapon or an extra warhead deals non-zero hit."""
         return self.damage != 0 or any(dmg != 0 for dmg, _ in self.extra_hits)
 
     @property
-    def positive(self) -> bool:
+    def is_positive(self) -> bool:
         """Whether the weapon or an extra warhead deals positive hit."""
         return self.damage > 0 or any(dmg > 0 for dmg, _ in self.extra_hits)
 
@@ -893,7 +896,7 @@ class _Reader:
 
     def _profile(self, name: str, fitted: list[_Weapon]) -> Firepower:
         """A unit's firepower with a set of weapons fitted."""
-        weapons = [w for w in fitted if w.active]
+        weapons = [w for w in fitted if w.is_active]
         ground = [w for w in weapons if w.anti_ground]
         # LandTargeting=1 keeps a unit off land targets; a ship still
         # hits ships, any other unit only aircraft.
@@ -1114,12 +1117,12 @@ class _Reader:
         means = (
             sum(self._dps(weapon, armor) for armor in armors) / len(armors)
             for weapon in weapons
-            if weapon.positive
+            if weapon.is_positive
         )
         return max((0.0, *means))
 
     def _hit(self, weapon: _Weapon) -> float:
-        if not weapon.positive:
+        if not weapon.is_positive:
             return 0.0
         armors = _INFANTRY_ARMORS + _VEHICLE_ARMORS + _BUILDING_ARMORS
         return max(self._salvo_against(weapon, armor) for armor in armors)
@@ -1381,14 +1384,14 @@ class _Reader:
                 if rules.has(name):
                     yield rules.name(building), name
 
-    def _buildable(self, name: str) -> bool:
+    def _is_buildable(self, name: str) -> bool:
         """Whether a type's tech level lets any house build it."""
         level = self._rules.integer(name, "TechLevel", -1)
         return _TECH_LEVEL_MIN <= level <= _TECH_LEVEL_MAX
 
     def _may_own(self, name: str, country: str) -> bool:
         rules = self._rules
-        if not self._buildable(name):
+        if not self._is_buildable(name):
             return False
         folded = country.lower()
         if folded not in _lowered(rules.listed(name, "Owner")):
@@ -1417,20 +1420,20 @@ class _Reader:
         """The buildings a prerequisite names: a group's, or itself."""
         return self._groups.get(need.lower()) or frozenset({need.lower()})
 
-    def _locked(self, need: str) -> bool:
+    def _is_locked(self, need: str) -> bool:
         """A prerequisite no house can ever build, such as MO's AILOCK.
 
         The AI does not check unit prerequisites when it fills a team,
         so a unit behind such a lock is the AI's own.
         """
-        return not any(map(self._buildable, self._members(need)))
+        return not any(map(self._is_buildable, self._members(need)))
 
     def _unit_tier(self, name: str, country: str, owned: frozenset[str]) -> int | None:
         if not self._rules.has(name) or not self._may_own(name, country):
             return None
         tier = 1
         for need in self._rules.listed(name, "Prerequisite"):
-            if self._locked(need):
+            if self._is_locked(need):
                 continue
             levels = [
                 self._rules.integer(member, "TechLevel")

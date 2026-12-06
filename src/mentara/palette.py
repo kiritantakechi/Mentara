@@ -1,7 +1,7 @@
 """Westwood `.pal` palettes: 256 colours stored as 6-bit VGA triples."""
 
 from dataclasses import dataclass
-from typing import Final, Self
+from typing import Final, Self, final
 lazy from collections.abc import Sequence
 
 from mentara.errors import AssetError
@@ -24,6 +24,7 @@ _VGA_REFILL_SHIFT: Final[int] = 4
 _PAL_BYTES: Final[int] = PALETTE_SIZE * 3
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Rgb:
     """An 8-bit-per-channel colour."""

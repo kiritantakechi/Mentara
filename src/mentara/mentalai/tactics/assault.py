@@ -110,18 +110,6 @@ OPENING_PLAYBOOKS: Final[tuple[Script, ...]] = (
 )
 
 
-def _direct_lines(casts: tuple[int, ...]) -> Lines:
-    return (
-        stage(closer=50)
-        .maybe(70, guard(STAGE_FIGHT))
-        .then(*cast_groups(casts))
-        .maybe(35, *timed(STRIKE_WINDOW, attack(Quarry.FACTORIES)))
-        .maybe(35, *timed(STRIKE_WINDOW, attack(Quarry.POWER)))
-        .then(*push())
-        .done()
-    )
-
-
 def direct_assault(casts: tuple[int, ...]) -> Script:
     """Stage outside the base, roll opening strikes, push in."""
     return Script(ScriptCode.DIRECT_ASSAULT, "Line", _direct_lines(casts))
@@ -134,6 +122,18 @@ def boost_assault(group: int, label: str, casts: tuple[int, ...]) -> Script:
         ScriptCode.BOOST_ASSAULT_BASE + group,
         label,
         _direct_lines((group, *others)),
+    )
+
+
+def _direct_lines(casts: tuple[int, ...]) -> Lines:
+    return (
+        stage(closer=50)
+        .maybe(70, guard(STAGE_FIGHT))
+        .then(*cast_groups(casts))
+        .maybe(35, *timed(STRIKE_WINDOW, attack(Quarry.FACTORIES)))
+        .maybe(35, *timed(STRIKE_WINDOW, attack(Quarry.POWER)))
+        .then(*push())
+        .done()
     )
 
 

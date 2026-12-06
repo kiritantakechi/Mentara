@@ -190,30 +190,6 @@ def drops(ctx: PlanContext, country: Country) -> Iterator[Order]:
         yield from _hero_drops(ctx, units, route, series, label)
 
 
-def _emit_drops(
-    country: Country,
-    units: tuple[Unit, ...],
-    payload: _DropPayload,
-    route: _Route,
-    label: str,
-) -> Iterator[Order]:
-    crew = _drop_crew(units, payload.rider, payload.seats, route.carrier)
-    gate = None if crew is None else unlocked_by(country, crew, floor=2)
-    if crew is None or gate is None:
-        return
-    base = payload.place + route.step
-    for index, (target, target_name) in enumerate(payload.targets.items(), start=1):
-        squad = Squad(
-            payload.series.at(base + index),
-            f"{label} vs {target_name}",
-            crew,
-            payload.build_script(target, target_name),
-            Doctrine.DROP,
-            max_teams=1,
-        )
-        yield from on_call(squad, gate, payload.weight)
-
-
 def _hero_drops(
     ctx: PlanContext,
     units: tuple[Unit, ...],
@@ -232,35 +208,9 @@ def _hero_drops(
             crew,
             tactics.hero_drop(building, index),
             Doctrine.DROP,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, Gate.enemy_owns(building), 50)
-
-
-def _drop_crew(
-    units: tuple[Unit, ...],
-    rider: Slot,
-    seats: tuple[int, int],
-    carrier_slot: Slot,
-) -> Crew | None:
-    riders = fill_seats(((rider, 1),), units, TOP_TIER)
-    if riders is None:
-        return None
-    aboard = riders[0]
-    fewest, most = seats
-
-    def room(unit: Unit) -> int:
-        return unit.passengers // max(aboard.unit.size, 1)
-
-    eligible = tuple(
-        u for u in units if u.size_limit >= aboard.unit.size and room(u) >= fewest
-    )
-    transport = fill_seats(((carrier_slot, 1),), eligible, TOP_TIER)
-    if transport is None:
-        return None
-    count = min(most, room(transport[0].unit))
-    crew = (*transport, replace(aboard, count=count))
-    return tuple(sorted(crew, key=lambda member: -member.rank))
 
 
 _LANDING_SEATS: Final[Seats] = ((VANGUARD, 3), (SCREEN, 2), (ANTI_AIR, 1))
@@ -286,7 +236,7 @@ def landings(ctx: PlanContext, country: Country) -> Iterator[Order]:
                 crew,
                 script,
                 Doctrine.LANDING,
-                max_teams=1,
+                teams_max=1,
             )
             yield from on_call(squad, gate, 30)
 
@@ -338,6 +288,56 @@ def tunnel_strikes(ctx: PlanContext, country: Country) -> Iterator[Order]:
         yield from on_call(squad, gate, 25)
 
 
+def _emit_drops(
+    country: Country,
+    units: tuple[Unit, ...],
+    payload: _DropPayload,
+    route: _Route,
+    label: str,
+) -> Iterator[Order]:
+    crew = _drop_crew(units, payload.rider, payload.seats, route.carrier)
+    gate = None if crew is None else unlocked_by(country, crew, floor=2)
+    if crew is None or gate is None:
+        return
+    base = payload.place + route.step
+    for index, (target, target_name) in enumerate(payload.targets.items(), start=1):
+        squad = Squad(
+            payload.series.at(base + index),
+            f"{label} vs {target_name}",
+            crew,
+            payload.build_script(target, target_name),
+            Doctrine.DROP,
+            teams_max=1,
+        )
+        yield from on_call(squad, gate, payload.weight)
+
+
+def _drop_crew(
+    units: tuple[Unit, ...],
+    rider: Slot,
+    seats: tuple[int, int],
+    carrier_slot: Slot,
+) -> Crew | None:
+    riders = fill_seats(((rider, 1),), units, TOP_TIER)
+    if riders is None:
+        return None
+    aboard = riders[0]
+    fewest, most = seats
+
+    def room(unit: Unit) -> int:
+        return unit.passengers // max(aboard.unit.size, 1)
+
+    eligible = tuple(
+        u for u in units if u.size_limit >= aboard.unit.size and room(u) >= fewest
+    )
+    transport = fill_seats(((carrier_slot, 1),), eligible, TOP_TIER)
+    if transport is None:
+        return None
+    count = min(most, room(transport[0].unit))
+    crew = (*transport, replace(aboard, count=count))
+    return tuple(sorted(crew, key=lambda member: -member.rank))
+
+
 def temporal_strikes(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Teleporters and temporal erasers blinking onto enemy tech."""
     script = tactics.temporal_strike(country.front_casts)
@@ -358,6 +358,6 @@ def temporal_strikes(ctx: PlanContext, country: Country) -> Iterator[Order]:
             alone(unit, count),
             script,
             Doctrine.FLANK,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 30)

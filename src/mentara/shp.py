@@ -8,7 +8,7 @@ it draws translucently.
 import struct
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Final
+from typing import Final, final
 
 from mentara.errors import AssetError
 
@@ -26,15 +26,7 @@ _ROW_LENGTH: Final[struct.Struct] = struct.Struct("<H")
 _RUN_MAX: Final[int] = 255
 
 
-class _Compression(IntEnum):
-    # Bit 1 prefixes each row with its byte length; both bits together
-    # also run-length encode the zeros. 0 and 1 are both plain rows.
-    RAW = 0
-    RAW_ALT = 1
-    SCANLINES = 2
-    RLE_ZERO = 3
-
-
+@final
 @dataclass(frozen=True, slots=True)
 class ShpImage:
     """Equal-size frames of palette indices (0 is transparent)."""
@@ -108,6 +100,15 @@ def decode_shp(data: bytes) -> ShpImage:
         detail = f"truncated data: {exc}"
         raise AssetError.invalid_format(_FORMAT, detail) from exc
     return ShpImage(width, height, frames)
+
+
+class _Compression(IntEnum):
+    # Bit 1 prefixes each row with its byte length; both bits together
+    # also run-length encode the zeros. 0 and 1 are both plain rows.
+    RAW = 0
+    RAW_ALT = 1
+    SCANLINES = 2
+    RLE_ZERO = 3
 
 
 def _frame_header(width: int, height: int, offset: int) -> bytes:

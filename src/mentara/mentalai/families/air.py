@@ -47,20 +47,20 @@ def air_strikes(ctx: PlanContext, country: Country) -> Iterator[Order]:
         if gate is None or crew is None:
             continue
         lead = crew[0].unit
-        max_teams = 3
+        teams_max = 3
         if lead.has(Role.DOCKED):
             share = country.docks // len(UPPER_TIERS)
             if share <= 0:
                 continue
             crew = tuple(replace(m, count=min(m.count, share)) for m in crew)
-            max_teams = 1
+            teams_max = 1
         squad = Squad(
             Series.AIR_STRIKE.at(tier),
             f"Air Strike T{tier}",
             crew,
             tactics.air_strike(lead.aim),
             Doctrine.SORTIE,
-            max_teams=max_teams,
+            teams_max=teams_max,
         )
         yield from on_call(squad, gate, 50)
 
@@ -77,19 +77,13 @@ def interceptors(ctx: PlanContext, country: Country) -> Iterator[Order]:
         squadron(crew[0].unit),
         script,
         Doctrine.SORTIE,
-        max_teams=1,
+        teams_max=1,
     )
     gates = (
         (f"Intercept vs {building}", Gate.enemy_owns(building))
         for building in ctx.air_unlockers
     )
     yield from answering(squad, gates, 40)
-
-
-def _flies_to_fight(unit: Unit) -> bool:
-    if not unit.has(Role.AIRBORNE) or unit.roles & (RESERVED_ROLES | {Role.NAVAL}):
-        return False
-    return bool(unit.roles & (COMBAT_ROLES | {Role.ANTI_AIR}))
 
 
 def _pair(craft: Unit) -> Crew:
@@ -174,6 +168,12 @@ def sorties(ctx: PlanContext, country: Country) -> Iterator[Order]:
                 spec.build_crew(unit),
                 spec.build_script(unit),
                 spec.doctrine,
-                max_teams=1 if unit.has(Role.DOCKED) else spec.teams,
+                teams_max=1 if unit.has(Role.DOCKED) else spec.teams,
             )
             yield from on_call(squad, gate, spec.weight)
+
+
+def _flies_to_fight(unit: Unit) -> bool:
+    if not unit.has(Role.AIRBORNE) or unit.roles & (RESERVED_ROLES | {Role.NAVAL}):
+        return False
+    return bool(unit.roles & (COMBAT_ROLES | {Role.ANTI_AIR}))

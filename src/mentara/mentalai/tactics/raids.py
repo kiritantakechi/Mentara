@@ -88,19 +88,6 @@ RAID_PLAYBOOKS: Final[tuple[Script, ...]] = (
 )
 
 
-def _raid_lines(percent: int, first: Target, second: Target, *later: Target) -> Lines:
-    def opening(target: Target, other: Target) -> Lines:
-        return (*first_kill(strike, target), strike(other))
-
-    return (
-        Draft()
-        .then(REGROUP)
-        .either(percent, opening(first, second), opening(second, first))
-        .then(*map(strike, later), *MOP_UP)
-        .done()
-    )
-
-
 def blitz_raid() -> Script:
     """Fast vehicles striking factories and the Construction Yard."""
     lines = _raid_lines(
@@ -133,6 +120,19 @@ def power_raid() -> Script:
         ScriptCode.POWER_RAID,
         "Power Raid",
         _raid_lines(60, Target.POWER, Target.RADAR),
+    )
+
+
+def _raid_lines(percent: int, first: Target, second: Target, *later: Target) -> Lines:
+    def opening(target: Target, other: Target) -> Lines:
+        return (*first_kill(strike, target), strike(other))
+
+    return (
+        Draft()
+        .then(REGROUP)
+        .either(percent, opening(first, second), opening(second, first))
+        .then(*map(strike, later), *MOP_UP)
+        .done()
     )
 
 

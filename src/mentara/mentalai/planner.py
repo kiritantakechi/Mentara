@@ -195,7 +195,7 @@ class _PlanBuilder:
                     gate=call.gate,
                     weight=call.weight,
                     base_defense=lead.conduct.base_defense,
-                    steady=not squads[call.squad].script.measured,
+                    steady=not squads[call.squad].script.is_measured,
                 )
             )
 
@@ -211,7 +211,7 @@ class _PlanBuilder:
             name=f"{naming.label} - Mental {squad.label}",
             task_force=task_force.id,
             script=self._add_script(naming, squad.script),
-            max_teams=squad.max_teams,
+            teams_max=squad.teams_max,
             conduct=squad.conduct,
         )
         self.task_forces.append(task_force)
@@ -230,7 +230,7 @@ class _PlanBuilder:
             name=f"{naming.label} - Mental {call.label}",
             task_force=squad_team.task_force,
             script=squad_team.script,
-            max_teams=squad_team.max_teams,
+            teams_max=squad_team.teams_max,
             conduct=squad_team.conduct,
         )
         self.teams.append(team)

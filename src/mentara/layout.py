@@ -21,7 +21,7 @@ Every other file supplies the file at its own path.
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, final
 
 from mentara.errors import OverlayError
 
@@ -56,6 +56,7 @@ class PatchFormat(StrEnum):
     MIX = "mix"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class PatchName:
     """What a `<name>.patch.<format>` name patches."""
@@ -68,6 +69,7 @@ class PatchName:
 type TextFormat = Literal[PatchFormat.INI, PatchFormat.TOML]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class FilePlacement:
     """A layer file that supplies a file of the virtual tree whole.
@@ -79,6 +81,7 @@ class FilePlacement:
     path: Path
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class PatchPlacement:
     """A layer file that patches a text file of the virtual tree.
@@ -94,6 +97,7 @@ class PatchPlacement:
     claims: Path
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ArchivePlacement:
     """A layer file that lands in a MIX archive.

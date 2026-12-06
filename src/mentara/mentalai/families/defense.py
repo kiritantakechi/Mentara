@@ -84,7 +84,7 @@ def _building_posts(ctx: PlanContext, country: Country) -> Iterator[Order]:
                 crew,
                 tactics.building_post(target, name),
                 Doctrine.WATCH,
-                max_teams=1,
+                teams_max=1,
             )
             yield from on_call(squad, gate, 30)
 
@@ -102,7 +102,7 @@ def _base_patrol(ctx: PlanContext, country: Country) -> Iterator[Order]:
         crew,
         tactics.base_patrol(),
         Doctrine.GUARD,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, gate, 15)
 
@@ -120,7 +120,7 @@ def _sentry_patrol(ctx: PlanContext, country: Country) -> Iterator[Order]:
         crew,
         script,
         Doctrine.GUARD,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, gate, 18)
 
@@ -139,7 +139,7 @@ def _miner_guard(ctx: PlanContext, country: Country) -> Iterator[Order]:
         crew,
         script,
         Doctrine.GUARD,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, gate, 20)
 
@@ -154,7 +154,7 @@ def _tech_guard(ctx: PlanContext, country: Country) -> Iterator[Order]:
         crew,
         tactics.tech_guard(),
         Doctrine.GUARD,
-        max_teams=1,
+        teams_max=1,
     )
     gates = (
         (f"Tech Guard {building}", Gate.house_owns(building))
@@ -198,6 +198,6 @@ def _rapid_response(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             script,
             Doctrine.COUNTER,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 22)

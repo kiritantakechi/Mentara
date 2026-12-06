@@ -3,6 +3,7 @@
 import io
 import shutil
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -20,7 +21,7 @@ from mentara.palette import Rgb
 from mentara.png import IndexedImage, encode_indexed_png
 from mentara.shp import decode_shp
 
-HOOK_SOURCE = """\
+HOOK_SOURCE: Final = """\
 const Entry = extern struct {
     address: u32,
     size: u32,

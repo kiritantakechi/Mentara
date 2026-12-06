@@ -124,13 +124,16 @@ _SPECIAL_DUTY: Final[frozenset[Role]] = frozenset(
     }
 )
 
+# The scoring helpers stay together above the slots: the slot table
+# calls most of them as the module loads, and the rest belong with them.
 
-def _on_ground(unit: Unit) -> bool:
+
+def _is_on_ground(unit: Unit) -> bool:
     return not unit.roles & {Role.AIRBORNE, Role.NAVAL}
 
 
-def _ground_fighter(unit: Unit) -> bool:
-    return _on_ground(unit) and not unit.roles & _SPECIAL_DUTY
+def _is_ground_fighter(unit: Unit) -> bool:
+    return _is_on_ground(unit) and not unit.roles & _SPECIAL_DUTY
 
 
 def _vitality(unit: Unit) -> float:
@@ -151,7 +154,7 @@ def _vanguard_score(unit: Unit, tier: int) -> float:
     return unit.strength * unit.firepower.vehicle / math.pow(_cost(unit), exponent)
 
 
-def _combat_vehicle(unit: Unit, *, allow_carrier: bool = False) -> bool:
+def _is_combat_vehicle(unit: Unit, *, allow_carrier: bool = False) -> bool:
     # `Gunner` IFVs need a seated passenger (`mounted_carriers`) for
     # their real weapon, and empty transports carry rank 12 from
     # carrier squads, so raids exclude both.
@@ -159,7 +162,7 @@ def _combat_vehicle(unit: Unit, *, allow_carrier: bool = False) -> bool:
     if not allow_carrier:
         excluded.add(Role.TRANSPORT)
     return (
-        _ground_fighter(unit)
+        _is_ground_fighter(unit)
         and unit.kind is Kind.VEHICLE
         and unit.has(Role.ARMED)
         and bool(unit.roles & {Role.ANTI_ARMOR, Role.GENERALIST})
@@ -170,7 +173,7 @@ def _combat_vehicle(unit: Unit, *, allow_carrier: bool = False) -> bool:
 def _screen_fits(unit: Unit) -> bool:
     fire = unit.firepower
     return (
-        _ground_fighter(unit)
+        _is_ground_fighter(unit)
         and unit.has(Role.ARMED)
         and fire.range >= _SCREEN_RANGE_MIN
         and (
@@ -201,10 +204,10 @@ def _siege_score(unit: Unit, _tier: int) -> float:
 
 VANGUARD: Final[Slot] = Slot(
     "vanguard",
-    lambda u: _ground_fighter(u) and u.has(Role.MBT) and not u.has(Role.HERO),
+    lambda u: _is_ground_fighter(u) and u.has(Role.MBT) and not u.has(Role.HERO),
     _vanguard_score,
     rank=12,
-    fallback=lambda u: _combat_vehicle(u, allow_carrier=True),
+    fallback=lambda u: _is_combat_vehicle(u, allow_carrier=True),
 )
 SCREEN: Final[Slot] = Slot(
     "screen",
@@ -216,7 +219,7 @@ TANK_HUNTER: Final[Slot] = Slot(
     "tank hunter",
     lambda u: (
         u.kind is Kind.INFANTRY
-        and _ground_fighter(u)
+        and _is_ground_fighter(u)
         and u.has(Role.ARMED)
         and u.firepower.vehicle > 0
         and not u.has(Role.HERO)
@@ -227,7 +230,7 @@ TANK_HUNTER: Final[Slot] = Slot(
 ANTI_AIR: Final[Slot] = Slot(
     "anti-air",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.ANTI_AIR)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -236,20 +239,20 @@ ANTI_AIR: Final[Slot] = Slot(
 )
 FIELD_SUPPORT: Final[Slot] = Slot(
     "field support",
-    lambda u: _ground_fighter(u) and bool(u.roles & {Role.HEALER, Role.REPAIRER}),
+    lambda u: _is_ground_fighter(u) and bool(u.roles & {Role.HEALER, Role.REPAIRER}),
     _cheapest,
     rank=4,
 )
 MEDIC: Final[Slot] = Slot(
     "medic",
-    lambda u: _ground_fighter(u) and u.kind is Kind.INFANTRY and u.has(Role.HEALER),
+    lambda u: _is_ground_fighter(u) and u.kind is Kind.INFANTRY and u.has(Role.HEALER),
     _cheapest,
     rank=4,
 )
 DETECTOR: Final[Slot] = Slot(
     "detector",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.DETECTOR, Role.ARMED)
         and u.firepower.range >= _SCREEN_RANGE_MIN
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
@@ -260,7 +263,7 @@ DETECTOR: Final[Slot] = Slot(
 SENTRY: Final[Slot] = Slot(
     "sentry",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.DISGUISE_DETECTOR, Role.ARMED)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -274,20 +277,20 @@ SENTRY: Final[Slot] = Slot(
 
 ARTILLERY: Final[Slot] = Slot(
     "artillery",
-    lambda u: _ground_fighter(u) and u.has(Role.ARTILLERY) and not u.has(Role.HERO),
+    lambda u: _is_ground_fighter(u) and u.has(Role.ARTILLERY) and not u.has(Role.HERO),
     _artillery_score,
     rank=10,
 )
 SIEGE: Final[Slot] = Slot(
     "siege",
-    lambda u: _ground_fighter(u) and u.has(Role.SIEGE) and not u.has(Role.HERO),
+    lambda u: _is_ground_fighter(u) and u.has(Role.SIEGE) and not u.has(Role.HERO),
     _siege_score,
     rank=10,
 )
 URBAN_CLEARER: Final[Slot] = Slot(
     "urban clearer",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.ANTI_GARRISON, Role.ARMED)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -299,7 +302,7 @@ URBAN_CLEARER: Final[Slot] = Slot(
 DISABLER: Final[Slot] = Slot(
     "disabler",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.EFFECT)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
     ),
@@ -309,7 +312,7 @@ DISABLER: Final[Slot] = Slot(
 EMP_BREAKER: Final[Slot] = Slot(
     "emp breaker",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.EMP)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
     ),
@@ -320,7 +323,7 @@ EMP_BREAKER: Final[Slot] = Slot(
 MIND_CONTROLLER: Final[Slot] = Slot(
     "mind controller",
     lambda u: (
-        _on_ground(u)
+        _is_on_ground(u)
         and u.has(Role.MIND_CONTROL)
         and not u.roles & (_SPECIAL_DUTY | {Role.HERO})
     ),
@@ -330,7 +333,7 @@ MIND_CONTROLLER: Final[Slot] = Slot(
 PSIONIC_HUNTER: Final[Slot] = Slot(
     "psionic hunter",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.PSIONIC_IMMUNE, Role.ARMED)
         and u.firepower.building > 0
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
@@ -342,7 +345,7 @@ PSIONIC_HUNTER: Final[Slot] = Slot(
     ),
     rank=8,
     fallback=lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.PSIONIC_IMMUNE, Role.ARMED)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -352,20 +355,20 @@ PSIONIC_HUNTER: Final[Slot] = Slot(
 
 RAIDER: Final[Slot] = Slot(
     "raider",
-    _combat_vehicle,
+    _is_combat_vehicle,
     lambda u, _t: u.firepower.vehicle * u.speed / _cost(u),
     rank=8,
 )
 STRIKER: Final[Slot] = Slot(
     "striker",
-    lambda u: _combat_vehicle(u) and u.firepower.building > 0,
+    lambda u: _is_combat_vehicle(u) and u.firepower.building > 0,
     lambda u, _t: u.firepower.building * u.speed / _cost(u),
     rank=8,
 )
 SKIRMISHER: Final[Slot] = Slot(
     "skirmisher",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.ARMED)
         and u.firepower.building > 0
         and not u.roles & {Role.ARTILLERY, Role.HERO, Role.TRANSPORT, Role.GUNNER}
@@ -378,7 +381,7 @@ SKIRMISHER: Final[Slot] = Slot(
 STEALTH_RAIDER: Final[Slot] = Slot(
     "stealth raider",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.STEALTH, Role.ARMED)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -388,7 +391,7 @@ STEALTH_RAIDER: Final[Slot] = Slot(
 AMPHIBIOUS_RAIDER: Final[Slot] = Slot(
     "amphibious raider",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.AMPHIBIOUS, Role.ARMED)
         and (u.firepower.building > 0 or u.firepower.vehicle > 0)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
@@ -401,7 +404,7 @@ AMPHIBIOUS_RAIDER: Final[Slot] = Slot(
 AMPHIBIOUS_ANTI_AIR: Final[Slot] = Slot(
     "amphibious anti-air",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.AMPHIBIOUS, Role.ANTI_AIR)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -411,7 +414,7 @@ AMPHIBIOUS_ANTI_AIR: Final[Slot] = Slot(
 TUNNEL_STRIKER: Final[Slot] = Slot(
     "tunnel striker",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and u.has(Role.SUBTERRANEAN, Role.ARMED)
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
@@ -423,7 +426,7 @@ TUNNEL_STRIKER: Final[Slot] = Slot(
 TEMPORAL_STRIKER: Final[Slot] = Slot(
     "temporal striker",
     lambda u: (
-        _ground_fighter(u)
+        _is_ground_fighter(u)
         and bool(u.roles & {Role.TEMPORAL, Role.TELEPORTER})
         and bool(u.roles & {Role.ARMED, Role.EFFECT})
         and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
@@ -454,7 +457,9 @@ COMBAT_HERO: Final[Slot] = Slot(
 INFANTRY_HERO: Final[Slot] = Slot(
     "infantry hero",
     lambda u: (
-        u.kind is Kind.INFANTRY and _ground_fighter(u) and u.has(Role.HERO, Role.ARMED)
+        u.kind is Kind.INFANTRY
+        and _is_ground_fighter(u)
+        and u.has(Role.HERO, Role.ARMED)
     ),
     lambda u, _t: u.firepower.infantry + u.firepower.vehicle + u.firepower.building,
     rank=9,
@@ -470,7 +475,9 @@ WRECKER_HERO: Final[Slot] = Slot(
 
 RIFLE_INFANTRY: Final[Slot] = Slot(
     "rifle infantry",
-    lambda u: u.kind is Kind.INFANTRY and _ground_fighter(u) and not u.has(Role.HERO),
+    lambda u: (
+        u.kind is Kind.INFANTRY and _is_ground_fighter(u) and not u.has(Role.HERO)
+    ),
     _cheapest,
     rank=2,
 )
@@ -484,7 +491,7 @@ OCCUPIER: Final[Slot] = Slot(
     "occupier",
     lambda u: (
         u.kind is Kind.INFANTRY
-        and _ground_fighter(u)
+        and _is_ground_fighter(u)
         and u.has(Role.OCCUPIER, Role.ARMED)
     ),
     lambda u, _t: max(u.firepower.infantry, u.firepower.vehicle) / _cost(u),
@@ -494,7 +501,7 @@ SABOTEUR: Final[Slot] = Slot(
     "saboteur",
     lambda u: (
         u.kind is Kind.INFANTRY
-        and _on_ground(u)
+        and _is_on_ground(u)
         and u.has(Role.BOMBER)
         and not u.roles & {Role.HERO, Role.INFILTRATOR}
     ),
@@ -608,7 +615,7 @@ NAVAL_ANTI_AIR: Final[Slot] = Slot(
 LAND_TRANSPORT: Final[Slot] = Slot(
     "land transport",
     lambda u: (
-        _on_ground(u)
+        _is_on_ground(u)
         and u.kind is Kind.VEHICLE
         and u.has(Role.TRANSPORT)
         and u.size_limit > 0
@@ -636,7 +643,7 @@ SEA_TRANSPORT: Final[Slot] = Slot(
 TUNNEL_TRANSPORT: Final[Slot] = Slot(
     "tunnel transport",
     lambda u: (
-        _on_ground(u)
+        _is_on_ground(u)
         and u.kind is Kind.VEHICLE
         and u.has(Role.SUBTERRANEAN, Role.TRANSPORT)
         and u.size_limit > 0
@@ -671,7 +678,7 @@ def counter_slot(armor: str, *, airborne: bool, naval: bool) -> Slot:
             return False
         if not airborne and not unit.has(Role.ARMED):
             return False
-        place = unit.has(Role.NAVAL) if naval else _on_ground(unit)
+        place = unit.has(Role.NAVAL) if naval else _is_on_ground(unit)
         return place and damage(unit) > 0
 
     return Slot(

@@ -22,7 +22,7 @@ import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, assert_never
+from typing import Final, assert_never, final
 lazy from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -79,6 +79,7 @@ _HOOK_DLL_FLAGS: Final[tuple[str, ...]] = (
 )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class AssetSource:
     """One source and the layer file it builds."""
@@ -86,26 +87,6 @@ class AssetSource:
     kind: AssetKind
     path: Path
     output: Path
-
-
-class _StringTableSource(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    strings: dict[str, str]
-
-
-class _PaletteSource(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    colours: tuple[str, ...] = Field(min_length=1)
-
-
-class _ShapeSource(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    sheet: str
-    frame: tuple[int, int]
-    count: int | None = Field(default=None, gt=0)
 
 
 def find_asset_sources(
@@ -168,6 +149,29 @@ def compile_asset(source: AssetSource) -> bytes:
                 assert_never(source.kind)
     except AssetError as exc:
         raise AssetError.invalid_source(source.path, str(exc)) from exc
+
+
+@final
+class _StringTableSource(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    strings: dict[str, str]
+
+
+@final
+class _PaletteSource(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    colours: tuple[str, ...] = Field(min_length=1)
+
+
+@final
+class _ShapeSource(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    sheet: str
+    frame: tuple[int, int]
+    count: int | None = Field(default=None, gt=0)
 
 
 def stale_assets(sources: Sequence[AssetSource]) -> tuple[AssetSource, ...]:

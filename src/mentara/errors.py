@@ -1,6 +1,6 @@
 """Structured exception hierarchy for Mentara."""
 
-from typing import Self
+from typing import Self, final
 lazy from collections.abc import Sequence
 lazy from pathlib import Path
 
@@ -18,6 +18,7 @@ class MentaraError(Exception):
     """Base exception for all Mentara launcher failures."""
 
 
+@final
 class ConfigError(MentaraError):
     """Raised when launcher configuration cannot be loaded or used."""
 
@@ -307,6 +308,7 @@ class OverlayError(MentaraError):
         )
 
 
+@final
 class MountError(OverlayError):
     """Raised when a FUSE mount or unmount operation fails."""
 
@@ -393,6 +395,7 @@ class MountError(OverlayError):
         )
 
 
+@final
 class RunnerError(MentaraError):
     """Raised when the configured game runner cannot be launched."""
 
@@ -435,6 +438,7 @@ class RunnerError(MentaraError):
         return cls(f"Failed to launch {prog}: {detail}")
 
 
+@final
 class AssetError(MentaraError):
     """Raised when an asset source cannot be decoded or compiled."""
 

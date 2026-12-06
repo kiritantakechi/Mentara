@@ -162,17 +162,6 @@ _CHARGE_SPEC: Final[Mapping[Aim, tuple[ScriptCode, ScriptCode, Quarry, Quarry]]]
 )
 
 
-def _charge_lines(first: Quarry, second: Quarry, casts: tuple[int, ...]) -> Lines:
-    return (
-        REGROUP,
-        *proven(STAGE_TIMEOUT, gather()),
-        *cast_groups(casts),
-        attack(first),
-        attack(second),
-        *MOP_UP,
-    )
-
-
 def suicide_charge(aim: Aim, casts: tuple[int, ...]) -> Script:
     """Drive suicide or deploy-fire chargers at their quarry."""
     code, _curtain_code, first, second = _CHARGE_SPEC[aim]
@@ -186,4 +175,15 @@ def curtain_charge(aim: Aim, casts: tuple[int, ...], curtain: int) -> Script:
         curtain_code,
         f"Curtain Charge vs {aim}",
         _charge_lines(first, second, (*casts, curtain)),
+    )
+
+
+def _charge_lines(first: Quarry, second: Quarry, casts: tuple[int, ...]) -> Lines:
+    return (
+        REGROUP,
+        *proven(STAGE_TIMEOUT, gather()),
+        *cast_groups(casts),
+        attack(first),
+        attack(second),
+        *MOP_UP,
     )

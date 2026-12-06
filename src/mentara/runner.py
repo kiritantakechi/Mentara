@@ -10,7 +10,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from string import Template
-from typing import Final
+from typing import Final, final
 lazy from collections.abc import Callable, Generator, Mapping, Sequence
 lazy from types import FrameType
 
@@ -34,6 +34,7 @@ _TERMINATE_TIMEOUT_SECONDS: Final[float] = 5.0
 type _SignalHandler = Callable[[int, FrameType | None], object] | int | None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class LaunchSpec:
     """Concrete command vector, working directory, and environment."""
@@ -45,6 +46,7 @@ class LaunchSpec:
     required_binaries: tuple[str, ...] = ()
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class LaunchResult:
     """Outcome of executing a `LaunchSpec`."""

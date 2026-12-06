@@ -150,7 +150,7 @@ def superweapon_counters(ctx: PlanContext, country: Country) -> Iterator[Order]:
             air_crew,
             script,
             Doctrine.SCRAMBLE,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, Gate.enemy_owns(building), 60)
 
@@ -233,6 +233,6 @@ def mcv_redeployments(ctx: PlanContext, country: Country) -> Iterator[Order]:
         (Member(1, mcv, _MCV_RANK),),
         script,
         Doctrine.HOLD,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, Gate.house_lacks(country.construction_yard), 500)

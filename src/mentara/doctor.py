@@ -5,7 +5,7 @@ import shutil
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import assert_never
+from typing import assert_never, final
 
 from mentara.config import BackendKind, PlatformKind, ResolvedProfile
 from mentara.errors import OverlayError
@@ -32,6 +32,7 @@ class Severity(StrEnum):
     ERROR = "error"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Diagnostic:
     """Single health check result."""
@@ -41,6 +42,7 @@ class Diagnostic:
     message: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class DoctorReport:
     """Aggregated diagnostic results for a launcher profile."""

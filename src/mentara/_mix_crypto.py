@@ -14,7 +14,7 @@ import hmac
 import struct
 import threading
 from contextlib import contextmanager
-from typing import Final
+from typing import Final, final
 lazy from collections.abc import Buffer, Generator, Sequence
 lazy from pathlib import Path
 
@@ -174,6 +174,7 @@ type _AESTables = tuple[
 ]
 
 
+@final
 class MIXCrypto:
     """Unified thread-safe cipher facade (OpenSSL -> pure Python)."""
 
@@ -632,6 +633,7 @@ def _scan_pe_text_for_secret(
 # ----------------------------------------------------------------------
 
 
+@final
 class _PureBlowfish:
     """Pure-Python Blowfish-ECB cipher with lazy Machin pi tables."""
 
@@ -810,6 +812,7 @@ def _build_aes_tables() -> _AESTables:
     return (bytes(sbox), tuple(t0), tuple(t1), tuple(t2), tuple(t3))
 
 
+@final
 class _PureAES256GCM:
     """Pure-Python AES-256-GCM fallback with Shoup 4-bit GHASH."""
 
@@ -1127,6 +1130,7 @@ def _evp_cipher_ctx(lib: ctypes.CDLL) -> Generator[int]:
         lib.EVP_CIPHER_CTX_free(ctx)
 
 
+@final
 class _OpenSSLBridge:
     """Thread-safe `libcrypto` bridge for AES-256-GCM and Blowfish."""
 

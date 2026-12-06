@@ -1,6 +1,7 @@
 """Tests for INI and TOML text patches."""
 
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -24,7 +25,7 @@ from mentara.patcher import (
     parse_toml_patch,
 )
 
-SOURCE = Path("test.patch.ini")
+SOURCE: Final = Path("test.patch.ini")
 
 
 def test_ini_patch_parses_one_spelling_per_operation() -> None:

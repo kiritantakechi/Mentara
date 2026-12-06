@@ -2,6 +2,7 @@
 
 import struct
 import zlib
+from typing import Final
 
 import pytest
 
@@ -11,7 +12,7 @@ from mentara.palette import PALETTE_SIZE, Rgb, decode_palette, encode_palette
 from mentara.png import IndexedImage, decode_indexed_png, encode_indexed_png
 from mentara.shp import ShpImage, decode_shp, encode_shp
 
-GREEN = Rgb(0x76, 0xEC, 0x8C)
+GREEN: Final = Rgb(0x76, 0xEC, 0x8C)
 
 
 def test_rgb_hex_round_trips_and_rejects_bad_text() -> None:

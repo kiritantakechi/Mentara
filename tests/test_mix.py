@@ -59,9 +59,9 @@ def _pack_standard_mix(entries: dict[str, bytes]) -> bytes:
     items.append((LMD_ID, lmd_blob))
     items.sort(key=lambda pair: signed_id(pair[0]))
 
-    total_body = sum(len(payload) for _, payload in items)
+    body_size = sum(len(payload) for _, payload in items)
     header = bytearray(10 + 12 * len(items))
-    struct.pack_into("<IHI", header, 0, 0, len(items), total_body)
+    struct.pack_into("<IHI", header, 0, 0, len(items), body_size)
     offset = 0
     body_parts: list[bytes] = []
     for idx, (eid, payload) in enumerate(items):

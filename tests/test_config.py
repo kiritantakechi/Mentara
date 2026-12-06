@@ -308,13 +308,13 @@ decrypt = "patched"
         encoding="utf-8",
     )
     loaded = load_config(cfg_path)
-    default_prof = resolve_profile(loaded, config_dir=tmp_path)
-    assert default_prof.mix.decrypt is MIXDecryptMode.ALL
-    assert default_prof.mix.mvmx_secret == valid_secret
+    default = resolve_profile(loaded, config_dir=tmp_path)
+    assert default.mix.decrypt is MIXDecryptMode.ALL
+    assert default.mix.mvmx_secret == valid_secret
 
-    raw_prof = resolve_profile(loaded, config_dir=tmp_path, profile_name="raw")
-    assert raw_prof.mix.decrypt is MIXDecryptMode.PATCHED
-    assert raw_prof.mix.mvmx_secret == valid_secret
+    raw = resolve_profile(loaded, config_dir=tmp_path, profile_name="raw")
+    assert raw.mix.decrypt is MIXDecryptMode.PATCHED
+    assert raw.mix.mvmx_secret == valid_secret
 
     bad_cfg = tmp_path / "bad.toml"
     bad_cfg.write_text('[mix]\nmvmx_secret = "short"\n', encoding="utf-8")

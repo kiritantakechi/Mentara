@@ -144,7 +144,7 @@ def lines(ctx: PlanContext, country: Country) -> Iterator[Order]:
                     variant.crew,
                     script,
                     mode.doctrine,
-                    max_teams=_LINE_TEAMS_MAX,
+                    teams_max=_LINE_TEAMS_MAX,
                 )
                 yield from on_call(squad, gate, variant.weight(mode.weights[tier - 1]))
         for combo in _LINE_COMBOS:
@@ -168,7 +168,7 @@ def _grand_line(
         crew,
         tactics.direct_assault(casts),
         Doctrine.ASSAULT,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, gate, weight)
 
@@ -370,7 +370,7 @@ def _chrono_assaults(country: Country, vehicles: tuple[Unit, ...]) -> Iterator[O
             crew,
             tactics.chrono_assault(quarry, name, country.front_casts),
             Doctrine.ASSAULT,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 80)
 
@@ -387,7 +387,7 @@ def _iron_curtain_assault(
         return
     script = tactics.iron_curtain_assault(curtain, country.front_casts)
     squad = Squad(
-        Series.CURTAIN.at(), script.name, crew, script, Doctrine.ASSAULT, max_teams=1
+        Series.CURTAIN.at(), script.name, crew, script, Doctrine.ASSAULT, teams_max=1
     )
     yield from on_call(squad, Gate(Condition.IRON_CURTAIN_CHARGED), 150)
 

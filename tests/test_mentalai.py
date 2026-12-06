@@ -4,7 +4,7 @@ import struct
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import final
+from typing import Final, final
 lazy from collections.abc import Mapping
 
 import pytest
@@ -45,7 +45,7 @@ lazy from mentara.mentalai.tactics import Lines
 # 8, tier 3), which unlock a silo and its strategic superweapon. LOCK
 # is the AI-only lock: no house builds it. DERRICK and HUT belong to
 # the map.
-RULES = """
+RULES: Final = """
 [General]
 BaseUnit=MCV
 PrerequisitePower=POWR
@@ -644,7 +644,7 @@ Verses=80%,80%,80%,80%,80%,80%,100%,100%,100%,100%,100%
 
 
 # The tier each of the country's buildings belongs to.
-TIERS = {
+TIERS: Final = {
     "YARD": 1,
     "POWR": 1,
     "PILE": 1,
@@ -655,8 +655,8 @@ TIERS = {
     "LABS": 3,
     "SILO": 3,
 }
-PREFIX = "Alpha - Mental "
-ENHANCE = Path(__file__).resolve().parents[1] / "overlays" / "enhance"
+PREFIX: Final = "Alpha - Mental "
+ENHANCE: Final = Path(__file__).resolve().parents[1] / "overlays" / "enhance"
 
 
 @final
@@ -879,7 +879,7 @@ def test_a_grand_line_is_two_lines_as_one_team(fielded: Fielded) -> None:
     line = fielded.crew(fielded.named["Line T2"])
     grand = fielded.named["Grand Line T2"]
     assert fielded.crew(grand) == tuple((2 * count, unit) for count, unit in line)
-    assert grand.max_teams == 1
+    assert grand.teams_max == 1
     assert grand.script == fielded.named["Line T2"].script
     assert "Grand Line T1" not in fielded.named
 
@@ -912,7 +912,7 @@ def test_airfield_bound_strikes_fit_the_pads(fielded: Fielded, option: IniData) 
     # strikes, one team each, share one airfield's four pads.
     strike = fielded.teams["MNTTT1302AL-G"]
     assert fielded.crew(strike) == ((2, "JET"),)
-    assert strike.max_teams == 1
+    assert strike.teams_max == 1
     # Mental AI clones every unit per extra factory; a clone has no pad.
     assert option.get("JET", "ForbidParallelAIQueues") == "true"
     assert option.get("TANK", "ForbidParallelAIQueues") is None
@@ -987,7 +987,7 @@ def test_a_carrier_rides_out_with_each_kind_of_rider(fielded: Fielded) -> None:
         (1, "HERO"),
         (7, "BAZ"),
     )
-    assert fielded.named["Mounted CARRIER HERO+BAZ"].max_teams == 1
+    assert fielded.named["Mounted CARRIER HERO+BAZ"].teams_max == 1
 
 
 def test_a_gunner_vehicle_is_judged_by_the_weapon_its_rider_gives(

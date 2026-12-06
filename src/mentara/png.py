@@ -9,7 +9,7 @@ import struct
 import zlib
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Final
+from typing import Final, final
 
 from mentara.errors import AssetError
 from mentara.palette import Rgb
@@ -31,14 +31,7 @@ _REQUIRED_CHUNKS: Final[tuple[bytes, ...]] = (b"IHDR", b"PLTE", b"IDAT")
 _ZLIB_LEVEL: Final[int] = 9
 
 
-class _Filter(IntEnum):
-    NONE = 0
-    SUB = 1
-    UP = 2
-    AVERAGE = 3
-    PAETH = 4
-
-
+@final
 @dataclass(frozen=True, slots=True)
 class IndexedImage:
     """An image of palette indices, one byte per pixel, row by row."""
@@ -144,6 +137,14 @@ def decode_indexed_png(data: bytes) -> IndexedImage:
         detail = f"bad image data: {exc}"
         raise AssetError.invalid_format(_FORMAT, detail) from exc
     return IndexedImage(width, height, _unfilter(raw, width, height), palette)
+
+
+class _Filter(IntEnum):
+    NONE = 0
+    SUB = 1
+    UP = 2
+    AVERAGE = 3
+    PAETH = 4
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:

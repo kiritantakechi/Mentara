@@ -32,19 +32,6 @@ lazy from mentara.mentalai.catalog import Country
 __all__ = ["engineering", "espionage", "garrisons"]
 
 
-@final
-@dataclass(frozen=True, slots=True)
-class _EngineerErrand:
-    """Neutral-structure job carried out by engineers."""
-
-    series: Series
-    script: Script
-    engineers: int
-    buildings: tuple[str, ...]
-    weight: int
-    max_teams: int
-
-
 def engineering(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Neutral tech capture and broken bridge repair."""
     catalog = ctx.catalog
@@ -55,7 +42,7 @@ def engineering(ctx: PlanContext, country: Country) -> Iterator[Order]:
             engineers=2,
             buildings=catalog.tech_buildings,
             weight=25,
-            max_teams=2,
+            teams_max=2,
         ),
         _EngineerErrand(
             Series.BRIDGE,
@@ -63,7 +50,7 @@ def engineering(ctx: PlanContext, country: Country) -> Iterator[Order]:
             engineers=1,
             buildings=catalog.bridge_huts,
             weight=15,
-            max_teams=1,
+            teams_max=1,
         ),
     )
     tier_1 = ctx.fielded(country, 1)
@@ -78,7 +65,7 @@ def engineering(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             errand.script,
             Doctrine.BEELINE,
-            max_teams=errand.max_teams,
+            teams_max=errand.teams_max,
         )
         gates = (
             (f"{name} {building}", Gate.neutral_owns(building))
@@ -89,15 +76,15 @@ def engineering(ctx: PlanContext, country: Country) -> Iterator[Order]:
 
 @final
 @dataclass(frozen=True, slots=True)
-class _StructurePost:
-    """Structure-entry squad specification."""
+class _EngineerErrand:
+    """Neutral-structure job carried out by engineers."""
 
     series: Series
     script: Script
-    seats: Seats
-    gate: Gate | None
+    engineers: int
+    buildings: tuple[str, ...]
     weight: int
-    doctrine: Conduct = Doctrine.BEELINE
+    teams_max: int
 
 
 def garrisons(ctx: PlanContext, country: Country) -> Iterator[Order]:
@@ -146,10 +133,23 @@ def garrisons(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             post.script,
             post.doctrine,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, post.gate, post.weight)
     yield from _hijackers(ctx, country)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _StructurePost:
+    """Structure-entry squad specification."""
+
+    series: Series
+    script: Script
+    seats: Seats
+    gate: Gate | None
+    weight: int
+    doctrine: Conduct = Doctrine.BEELINE
 
 
 def _hijackers(ctx: PlanContext, country: Country) -> Iterator[Order]:
@@ -163,7 +163,7 @@ def _hijackers(ctx: PlanContext, country: Country) -> Iterator[Order]:
         crew,
         tactics.vehicle_hijack(),
         Doctrine.BEELINE,
-        max_teams=1,
+        teams_max=1,
     )
     yield from on_call(squad, gate, 15)
 
@@ -195,6 +195,6 @@ def espionage(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             script,
             Doctrine.BEELINE,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 6)

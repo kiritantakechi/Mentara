@@ -11,7 +11,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final, Protocol, Self, assert_never
+from typing import Final, Protocol, Self, assert_never, final
 
 from mentara.config import BackendKind, PlatformKind, ResolvedProfile
 from mentara.errors import MountError, OverlayError
@@ -57,6 +57,7 @@ _UNMOUNT_ATTEMPTS_MAX: Final[int] = 20
 _UNMOUNT_RETRY_DELAY_SECONDS: Final[float] = 0.25
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class MountedWorkspace:
     """Active virtual workspace directory backed by an overlay."""
@@ -114,6 +115,7 @@ class OverlayBackend(Protocol):
         ...
 
 
+@final
 class FUSEOverlayBackend:
     """Zero-copy rootless union mount powered by `fuse-overlayfs`."""
 
@@ -297,6 +299,7 @@ class FUSEOverlayBackend:
         return _is_mountpoint(profile.merged_dir)
 
 
+@final
 class SymlinkStagingBackend:
     """Cross-platform shadow tree using links and isolated copies."""
 
@@ -565,6 +568,7 @@ class _ByteHasher(Protocol):
     def update(self, data: bytes, /) -> None: ...
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _StagingManifest:
     persist_state: bool
@@ -622,6 +626,7 @@ class _StagingManifest:
 
 
 # Mutable staging accumulator populated during a single symlink mount.
+@final
 @dataclass(slots=True)
 class _StageState:
     merged_dir: Path

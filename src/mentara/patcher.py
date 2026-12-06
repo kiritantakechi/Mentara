@@ -26,7 +26,7 @@ An edit with a `match` fails when nothing matches, unless it sets
 
 import tomllib
 from dataclasses import dataclass, replace
-from typing import Annotated, Final, Literal, assert_never
+from typing import Annotated, Final, Literal, assert_never, final
 lazy from collections.abc import Callable, Sequence
 lazy from pathlib import Path
 
@@ -69,6 +69,7 @@ _STRICT: Final[ConfigDict] = ConfigDict(extra="forbid")
 _COMMENTS: Final[tuple[str, ...]] = (";", "#")
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class PatchSpec:
     """A text patch file of a layer, in INI or TOML format."""
@@ -78,6 +79,7 @@ class PatchSpec:
     layer_label: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INISet:
     """`Key=Value`: set or add a key."""
@@ -86,6 +88,7 @@ class INISet:
     value: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INIUnset:
     """`-Key`: delete a key."""
@@ -93,6 +96,7 @@ class INIUnset:
     key: str
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INIAppend:
     """`+=Value`: add a value under the next free integer key."""
@@ -103,6 +107,7 @@ class INIAppend:
 type INIKeyOp = INISet | INIUnset | INIAppend
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INIUpdateSection:
     """`[Section]` and its key operations; `None` is the root scope."""
@@ -111,6 +116,7 @@ class INIUpdateSection:
     operations: tuple[INIKeyOp, ...]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INIDeleteSection:
     """`[-Section]`: delete every copy of a section."""
@@ -121,6 +127,7 @@ class INIDeleteSection:
 type INISectionOp = INIUpdateSection | INIDeleteSection
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class INIPatch:
     """Parsed INI patch: section operations in file order."""
@@ -154,6 +161,7 @@ class INIPatch:
         return newline.join(lines) + newline if lines else ""
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextReplace:
     """Replace every occurrence of `match` with `content`."""
@@ -165,6 +173,7 @@ class TextReplace:
     op: Literal["replace"] = "replace"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextInsertBefore:
     """Insert the `content` lines before each line with `match`."""
@@ -176,6 +185,7 @@ class TextInsertBefore:
     op: Literal["insert_before"] = "insert_before"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextInsertAfter:
     """Insert the `content` lines after each line with `match`."""
@@ -187,6 +197,7 @@ class TextInsertAfter:
     op: Literal["insert_after"] = "insert_after"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextDelete:
     """Delete every line containing `match`."""
@@ -197,6 +208,7 @@ class TextDelete:
     op: Literal["delete"] = "delete"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextPrepend:
     """Put `content` at the start of the text."""
@@ -206,6 +218,7 @@ class TextPrepend:
     op: Literal["prepend"] = "prepend"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextAppend:
     """Put `content` at the end of the text."""
@@ -225,6 +238,7 @@ type TextEdit = (
 )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _TOMLDocument:
     __pydantic_config__ = _STRICT
@@ -237,6 +251,7 @@ class _TOMLDocument:
 _TOML_DOCUMENT: Final[TypeAdapter[_TOMLDocument]] = TypeAdapter(_TOMLDocument)
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TextPatch:
     """Parsed TOML patch: line edits in file order."""
@@ -453,6 +468,7 @@ def _edit_lines(
 # A target may repeat a `[Section]` header or a key, and which copy the
 # game honours is engine-specific. Edits therefore address every
 # occurrence, so a patch never depends on that choice.
+@final
 @dataclass(frozen=True, slots=True)
 class _INIBlock:
     # One `[Section]` occurrence, or the root scope before the first

@@ -5,7 +5,7 @@ import tomllib
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, Self, assert_never
+from typing import Final, Self, assert_never, final
 lazy from collections.abc import Sequence
 
 from pydantic import (
@@ -88,6 +88,7 @@ class MIXDecryptMode(StrEnum):
     PATCHED = "patched"
 
 
+@final
 class MIXConfig(BaseModel):
     """Declarative MIX archive decryption and key configuration."""
 
@@ -111,6 +112,7 @@ class MIXConfig(BaseModel):
         return self
 
 
+@final
 class AssetsConfig(BaseModel):
     """Where asset sources live and the layer tree they build."""
 
@@ -134,6 +136,7 @@ class AssetsConfig(BaseModel):
         )
 
 
+@final
 class RunnerConfig(BaseModel):
     """Declarative runner command, executable, arguments, and env."""
 
@@ -152,6 +155,7 @@ class RunnerConfig(BaseModel):
         return self
 
 
+@final
 class PlatformConfig(BaseModel):
     """Symmetric platform overrides for `[linux]` and `[windows]`."""
 
@@ -163,6 +167,7 @@ class PlatformConfig(BaseModel):
     runner: RunnerConfig | None = None
 
 
+@final
 class ProfileConfig(BaseModel):
     """Declarative overlay profile for layers and runtime options."""
 
@@ -198,6 +203,7 @@ class ProfileConfig(BaseModel):
                 assert_never(platform)
 
 
+@final
 class MentaraConfig(BaseModel):
     """Top-level `mentara.toml` schema supporting Linux and Windows."""
 
@@ -252,6 +258,7 @@ class MentaraConfig(BaseModel):
         return self
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ProfileOverrides:
     """Optional CLI overrides applied when resolving a profile."""
@@ -261,6 +268,7 @@ class ProfileOverrides:
     extra_args: tuple[str, ...] = ()
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ResolvedMIX:
     """Fully resolved, immutable MIX decryption policy and key."""
@@ -269,6 +277,7 @@ class ResolvedMIX:
     mvmx_secret: str | None = None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ResolvedRunner:
     """Fully resolved, immutable runner command and environment."""
@@ -279,6 +288,7 @@ class ResolvedRunner:
     env: frozendict[str, str]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ResolvedProfile:
     """Fully resolved profile with concrete paths and merged options."""

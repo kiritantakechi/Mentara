@@ -56,15 +56,6 @@ _QUARRY_AT: Final[Mapping[Target, Quarry]] = frozendict(
 )
 
 
-def _ride_to(target: Target, *, timeout: int = AGENT_TIMEOUT) -> Lines:
-    return (
-        LOAD,
-        (Action.MOVE_DISTANCE, DROP_DISTANCE),
-        *timed(timeout, (Action.MOVE_TO_ENEMY, target)),
-        UNLOAD,
-    )
-
-
 def transport_drop(target: Target, label: str) -> Script:
     """Deliver engineers beside `target` and capture it."""
     lines = (*_ride_to(target), SUCCESS, strike(target, once=True))
@@ -94,6 +85,15 @@ def tunnel_rush(target: Target, label: str) -> Script:
         ScriptCode.TUNNEL_RUSH_BASE + target,
         f"Tunnel Strike vs {label}",
         lines,
+    )
+
+
+def _ride_to(target: Target, *, timeout: int = AGENT_TIMEOUT) -> Lines:
+    return (
+        LOAD,
+        (Action.MOVE_DISTANCE, DROP_DISTANCE),
+        *timed(timeout, (Action.MOVE_TO_ENEMY, target)),
+        UNLOAD,
     )
 
 

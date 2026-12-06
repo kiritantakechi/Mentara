@@ -70,7 +70,7 @@ def psychics(ctx: PlanContext, country: Country) -> Iterator[Order]:
             alone(unit, low),
             post,
             Doctrine.WATCH,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 15)
 
@@ -105,11 +105,6 @@ def companies(ctx: PlanContext, country: Country) -> Iterator[Order]:
             yield from on_call(squad, gate, variant.weight(_COMPANY_WEIGHT))
 
 
-def _unarmed_effect_unit(unit: Unit) -> bool:
-    excluded = RESERVED_ROLES | OFF_GROUND_ROLES | {Role.ARMED, Role.HEALER}
-    return unit.has(Role.EFFECT) and not unit.roles & excluded and DISABLER.fits(unit)
-
-
 _SPECIALISTS_COUNT: Final[int] = 2
 _SPECIALIST_ARMOR: Final[Seats] = ((VANGUARD, 4), (ANTI_AIR, 1))
 
@@ -118,7 +113,7 @@ def effect_escorts(ctx: PlanContext, country: Country) -> Iterator[Order]:
     """Pair each unarmed ground effect unit with vanguard tanks."""
     script = tactics.direct_assault(country.front_casts)
     for index, (unit, tier) in enumerate(
-        roster(ctx, country, _unarmed_effect_unit), start=1
+        roster(ctx, country, _is_unarmed_effect_unit), start=1
     ):
         gate = from_tier(country, tier)
         armour = fill_seats(
@@ -134,6 +129,11 @@ def effect_escorts(ctx: PlanContext, country: Country) -> Iterator[Order]:
             Doctrine.ASSAULT,
         )
         yield from on_call(squad, gate, 20)
+
+
+def _is_unarmed_effect_unit(unit: Unit) -> bool:
+    excluded = RESERVED_ROLES | OFF_GROUND_ROLES | {Role.ARMED, Role.HEALER}
+    return unit.has(Role.EFFECT) and not unit.roles & excluded and DISABLER.fits(unit)
 
 
 _ESCORT_SEATS: Final[Seats] = (
@@ -160,6 +160,6 @@ def support_columns(ctx: PlanContext, country: Country) -> Iterator[Order]:
             crew,
             tactics.support_escort(front_list),
             Doctrine.ESCORT,
-            max_teams=1,
+            teams_max=1,
         )
         yield from on_call(squad, gate, 25)

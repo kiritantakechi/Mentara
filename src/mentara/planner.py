@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Final, assert_never
+from typing import Final, assert_never, final
 lazy from collections.abc import Sequence
 
 from mentara.config import MIXDecryptMode
@@ -70,6 +70,7 @@ class Materialization(StrEnum):
     MIX = "mix"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class LayerSource:
     """Single directory layer contributing files to an `OverlayPlan`."""
@@ -81,6 +82,7 @@ class LayerSource:
     required: bool = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class FileEntry:
     """Winning or synthesized file resolved across stacked layers."""
@@ -96,6 +98,7 @@ class FileEntry:
     mix_probe: MIXProbeKind | None = None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class CaseCollision:
     """Two distinct paths colliding under Windows case-insensitivity."""
@@ -104,6 +107,7 @@ class CaseCollision:
     variants: tuple[tuple[Path, str], ...]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class OverlayPlan:
     """Deterministic, read-only view of a stacked virtual directory."""
@@ -419,6 +423,7 @@ def matches_any_pattern(
 
 
 # Mutable internal accumulator for a single overlay plan build.
+@final
 @dataclass(slots=True)
 class _PlanAccumulator:
     copy_patterns: tuple[str, ...] = ()
@@ -544,7 +549,8 @@ def _record_layer_file(
     accumulator: _PlanAccumulator,
 ) -> None:
     label = source.label
-    match place(relative_file):
+    placement = place(relative_file)
+    match placement:
         case FilePlacement(path=path):
             _record_full_entry(
                 relative_file=path,
@@ -566,6 +572,8 @@ def _record_layer_file(
                 layer_label=label,
                 accumulator=accumulator,
             )
+        case _:
+            assert_never(placement)
 
 
 def _mix_op(
