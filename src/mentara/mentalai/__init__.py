@@ -1,22 +1,89 @@
-"""The Mental AI: combined-arms skirmish AI behind "Mental AI Boost"."""
+"""Data-driven combined-arms skirmish AI solver for Phobos."""
 
-from mentara.mentalai.catalog import Catalog, build_catalog
-from mentara.mentalai.emit import (
+from mentara.mentalai.catalog import (
+    Aim,
+    Catalog,
+    Country,
+    Factory,
+    Firepower,
+    Gun,
+    Kind,
+    Role,
+    TeamCast,
+    Unit,
+    build_catalog,
+)
+from mentara.mentalai.emitter import (
     render_ai_fragment,
     render_option_fragment,
     render_rules_fragment,
 )
+from mentara.mentalai.generator import (
+    AI_FRAGMENT,
+    OPTION_FRAGMENT,
+    RULES_FRAGMENT,
+    RULES_SOURCE,
+    generate_mentalai,
+)
+from mentara.mentalai.handling import stand_offs
 from mentara.mentalai.ini import IniData
-from mentara.mentalai.model import AIPlan
-from mentara.mentalai.teams import plan_ai
+from mentara.mentalai.model import (
+    AIPlan,
+    Call,
+    Comparison,
+    Condition,
+    Conduct,
+    Crew,
+    Doctrine,
+    Gate,
+    Member,
+    MindControl,
+    Order,
+    ScriptType,
+    Squad,
+    TaskForce,
+    TeamType,
+    Trigger,
+)
+from mentara.mentalai.planner import plan_ai
 
 __all__ = [
+    "AI_FRAGMENT",
+    "OPTION_FRAGMENT",
+    "RULES_FRAGMENT",
+    "RULES_SOURCE",
     "AIPlan",
+    "Aim",
+    "Call",
     "Catalog",
+    "Comparison",
+    "Condition",
+    "Conduct",
+    "Country",
+    "Crew",
+    "Doctrine",
+    "Factory",
+    "Firepower",
+    "Gate",
+    "Gun",
     "IniData",
+    "Kind",
+    "Member",
+    "MindControl",
+    "Order",
+    "Role",
+    "ScriptType",
+    "Squad",
+    "TaskForce",
+    "TeamCast",
+    "TeamType",
+    "Trigger",
+    "Unit",
     "build_catalog",
+    "generate_mentalai",
     "plan_ai",
     "render_ai_fragment",
     "render_option_fragment",
     "render_rules_fragment",
+    "stand_offs",
 ]

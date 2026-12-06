@@ -2,15 +2,16 @@
 
 from pathlib import Path
 from typing import Final
+lazy from collections.abc import Mapping
 
 from mentara.mentalai.catalog import build_catalog
-from mentara.mentalai.emit import (
+from mentara.mentalai.emitter import (
     render_ai_fragment,
     render_option_fragment,
     render_rules_fragment,
 )
 from mentara.mentalai.ini import IniData
-from mentara.mentalai.teams import plan_ai
+from mentara.mentalai.planner import plan_ai
 
 __all__ = [
     "AI_FRAGMENT",
@@ -26,18 +27,20 @@ RULES_FRAGMENT: Final[Path] = Path("expandmo99.mix/rulesmo.patch.ini/mentalai.in
 OPTION_FRAGMENT: Final[Path] = Path("INI/Game Options/Mental AI.patch.ini/mentalai.ini")
 
 
-def generate_mentalai(rules_text: str) -> dict[Path, str]:
-    """The Mental AI's patch fragments, by path inside the layer.
+def generate_mentalai(rules_text: str) -> Mapping[Path, str]:
+    """Build the Mental AI's patch fragments by layer-relative path.
 
     Args:
-        rules_text: The profile's rendered rules (`RULES_SOURCE`).
+        rules_text: Rendered `RULES_SOURCE` text for the target profile.
 
     Returns:
-        Layer-relative path to file text.
+        Immutable mapping from layer-relative path to INI fragment text.
     """
     plan = plan_ai(build_catalog(IniData.parse(rules_text)))
-    return {
-        AI_FRAGMENT: render_ai_fragment(plan),
-        OPTION_FRAGMENT: render_option_fragment(plan),
-        RULES_FRAGMENT: render_rules_fragment(plan),
-    }
+    return frozendict(
+        {
+            AI_FRAGMENT: render_ai_fragment(plan),
+            OPTION_FRAGMENT: render_option_fragment(plan),
+            RULES_FRAGMENT: render_rules_fragment(plan),
+        }
+    )

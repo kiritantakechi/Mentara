@@ -7,23 +7,26 @@ numbers; the emitter's (`TaskForce`, `ScriptType`, `TeamType`,
 
 from dataclasses import KW_ONLY, dataclass, replace
 from enum import IntEnum
-from typing import Final
+from typing import Final, final
 lazy from collections.abc import Mapping
 
 from mentara.mentalai.catalog import Role
 lazy from mentara.mentalai.catalog import Unit
-lazy from mentara.mentalai.scripts import Lines, Script
+lazy from mentara.mentalai.tactics import Lines, Script
 
 __all__ = [
+    "TASK_FORCE_TYPES_MAX",
     "AIPlan",
     "Call",
     "Comparison",
     "Condition",
     "Conduct",
     "Crew",
+    "Doctrine",
     "Gate",
     "Member",
     "MindControl",
+    "Order",
     "ScriptType",
     "Squad",
     "TaskForce",
@@ -33,10 +36,12 @@ __all__ = [
 
 # The engine counts a member slow at this speed or below.
 _SLOW_SPEED: Final[float] = 5.0
+# A TaskForce holds at most six member types (TaskForceClass::Entries).
+TASK_FORCE_TYPES_MAX: Final[int] = 6
 
 
 class Condition(IntEnum):
-    """An AI trigger's condition type (YR's `ConditionMet` table)."""
+    """`IntEnum` for YR's `ConditionMet` integer codes in INI."""
 
     ALWAYS = -1
     ENEMY_OWNS = 0
@@ -54,17 +59,18 @@ class Condition(IntEnum):
 
 
 class Comparison(IntEnum):
-    """An AI trigger comparator's operator."""
+    """`IntEnum` for YR's comparator operator codes in hex payloads."""
 
     LESS = 0
+    LESS_OR_EQUAL = 1
+    EQUAL = 2
     AT_LEAST = 3
+    GREATER = 4
+    NOT_EQUAL = 5
 
 
 class MindControl(IntEnum):
-    """What a team does with units its members mind-control.
-
-    `MindControlDecision`, in YR's order (as ModEnc documents it).
-    """
+    """`IntEnum` for `MindControlDecision` codes in YR TeamTypes."""
 
     DONT_CARE = 0
     JOIN_TEAM = 1
@@ -74,6 +80,7 @@ class MindControl(IntEnum):
     NOTHING = 5
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Conduct:
     """How a team behaves: the TeamType keys the engine reads for it.
@@ -115,6 +122,9 @@ class Conduct:
             the same units at home. So it is for aircraft of one type
             alone, which are retasked from wherever they fly and whose
             pads hold no second squadron.
+        hold_members: Keep members unrecruitable after the team ends
+            (Phobos `SetRecruitableOnLiberate=0` on the TeamType), for
+            units emplaced at home or unpacking into a base.
         mind_control: What to do with units members mind-control.
     """
 
@@ -129,15 +139,59 @@ class Conduct:
     base_defense: bool = False
     transports_return: bool = False
     urgent: bool = False
+    hold_members: bool = False
     mind_control: MindControl = MindControl.DONT_CARE
 
 
+@final
+class Doctrine:
+    """Named `Conduct` presets for every tactical squad archetype."""
+
+    # Combined-arms assaults and army hunters.
+    ASSAULT: Final[Conduct] = Conduct(
+        recruiter=True, mind_control=MindControl.JOIN_TEAM
+    )
+    FLANK: Final[Conduct] = replace(ASSAULT, avoid_threats=True, enemy_only=True)
+    HUNT: Final[Conduct] = replace(ASSAULT, annoyance=True)
+    COUNTER: Final[Conduct] = replace(ASSAULT, enemy_only=True)
+
+    # Fast raids and surgical strikes (per-team `OnlyTargetHouseEnemy`).
+    RAID: Final[Conduct] = Conduct(aggressive=False, avoid_threats=True, recruiter=True)
+    SURGICAL: Final[Conduct] = replace(RAID, enemy_only=True)
+    FEINT: Final[Conduct] = Conduct(enemy_only=True)
+
+    # Single-minded base operations, transports and amphibious landings.
+    BEELINE: Final[Conduct] = Conduct(
+        aggressive=False, avoid_threats=True, suicide=True
+    )
+    HOLD: Final[Conduct] = replace(BEELINE, hold_members=True)
+    DROP: Final[Conduct] = replace(BEELINE, transports_return=True)
+    LANDING: Final[Conduct] = replace(FLANK, transports_return=True)
+
+    # Standing watches, patrols and forward escorts.
+    GUARD: Final[Conduct] = Conduct(
+        annoyance=True, reinforce=True, mind_control=MindControl.HUNT
+    )
+    WATCH: Final[Conduct] = replace(GUARD, base_defense=True)
+    ESCORT: Final[Conduct] = Conduct(recruiter=True, annoyance=True)
+
+    # Air sorties, house alerts and urgent superweapon scrambles.
+    SORTIE: Final[Conduct] = Conduct(
+        aggressive=False, avoid_threats=True, mind_control=MindControl.HUNT
+    )
+    AIR_ALERT: Final[Conduct] = Conduct(recruiter=True)
+    SCRAMBLE: Final[Conduct] = replace(SORTIE, urgent=True)
+
+
+@final
 @dataclass(frozen=True, slots=True)
 class Gate:
     """What a trigger waits for.
 
     A trigger has one condition: a gate on an own building cannot also
-    wait on the enemy, nor the other way round.
+    wait on the enemy, nor the other way round. Phobos extends both
+    `HOUSE_OWNS` and `ENEMY_OWNS` to recognise building upgrades
+    (`PowersUpBuilding`).
 
     Attributes:
         condition: The condition type.
@@ -152,16 +206,17 @@ class Gate:
     comparison: Comparison = Comparison.LESS
 
     @classmethod
-    def house_owns(cls, building: str) -> Gate:
-        """Once the house owns a building.
+    def house_owns(cls, building: str, amount: int = 1) -> Gate:
+        """Once the house owns enough of a building or upgrade.
 
         Args:
-            building: The building's ID.
+            building: The building's or upgrade's ID.
+            amount: How many it takes.
 
         Returns:
             The gate.
         """
-        return cls(Condition.HOUSE_OWNS, building, 1, Comparison.AT_LEAST)
+        return cls(Condition.HOUSE_OWNS, building, amount, Comparison.AT_LEAST)
 
     @classmethod
     def house_lacks(cls, building: str) -> Gate:
@@ -180,7 +235,7 @@ class Gate:
         """Once the house's chosen enemy owns enough of something.
 
         Args:
-            subject: A building's or a unit's ID.
+            subject: A building's, upgrade's or unit's ID.
             amount: How many it takes.
 
         Returns:
@@ -213,6 +268,7 @@ class Gate:
         return cls(Condition.ENEMY_CREDITS, None, limit, Comparison.LESS)
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Member:
     """A unit type in a squad.
@@ -228,10 +284,17 @@ class Member:
     unit: Unit
     rank: int
 
+    def __post_init__(self) -> None:
+        """Reject a non-positive member count."""
+        if self.count <= 0:
+            msg = f"member count must be positive: {self.count}"
+            raise ValueError(msg)
+
 
 type Crew = tuple[Member, ...]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Squad:
     """A TaskForce and the TeamType that runs it, for one country.
@@ -251,6 +314,21 @@ class Squad:
     script: Script
     doctrine: Conduct
     max_teams: int = 2
+
+    def __post_init__(self) -> None:
+        """Reject a crew no TaskForce can hold.
+
+        Raises:
+            ValueError: If it has no member, more member types than a
+                TaskForce holds, or one unit type twice.
+        """
+        types = [member.unit.id for member in self.members]
+        if not 0 < len(types) <= TASK_FORCE_TYPES_MAX:
+            msg = f"{self.label}: {len(types)} member types, not 1 to 6"
+            raise ValueError(msg)
+        if len(set(types)) != len(types):
+            msg = f"{self.label}: a unit type is listed twice in {types}"
+            raise ValueError(msg)
 
     @property
     def conduct(self) -> Conduct:
@@ -283,6 +361,7 @@ class Squad:
         )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Call:
     """An AI trigger that raises a squad, and maybe a second one.
@@ -309,6 +388,10 @@ class Call:
     support: int | None = None
 
 
+type Order = Squad | Call
+
+
+@final
 @dataclass(frozen=True, slots=True)
 class TaskForce:
     """Members a team builds or recruits.
@@ -324,6 +407,7 @@ class TaskForce:
     members: tuple[tuple[int, str], ...]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class ScriptType:
     """A ScriptType: what a team does, line by line.
@@ -339,6 +423,7 @@ class ScriptType:
     lines: Lines
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class TeamType:
     """A TeamType: a task force running a script.
@@ -360,6 +445,7 @@ class TeamType:
     conduct: Conduct
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Trigger:
     """An AITriggerType line.
@@ -390,6 +476,7 @@ class Trigger:
     steady: bool
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class AIPlan:
     """Everything the Mental AI adds.
@@ -406,6 +493,8 @@ class AIPlan:
         stand_offs: Weapon type to the distance, in cells, an AI firer
             keeps from its target while the weapon reloads (Phobos
             `KeepRange`).
+        script_lists: Phobos `[AIScriptsList]`, in index order, used by
+            script action `16004` (`PickRandomScript`).
     """
 
     task_forces: tuple[TaskForce, ...]
@@ -416,3 +505,4 @@ class AIPlan:
     docked: frozenset[str]
     target_lists: tuple[tuple[str, ...], ...]
     stand_offs: Mapping[str, float]
+    script_lists: tuple[tuple[str, ...], ...] = ()

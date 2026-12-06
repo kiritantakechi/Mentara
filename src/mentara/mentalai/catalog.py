@@ -8,17 +8,22 @@ changes.
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final
+from typing import Final, assert_never, final
 lazy from collections.abc import Iterable, Iterator, Mapping
 
 from mentara.mentalai.ini import parse_number
 lazy from mentara.mentalai.ini import IniData
 
 __all__ = [
+    "TIERS",
+    "TOP_TIER",
+    "UPPER_TIERS",
+    "Aim",
     "Catalog",
     "Country",
     "Factory",
     "Firepower",
+    "Gun",
     "Kind",
     "Role",
     "TeamCast",
@@ -26,9 +31,16 @@ __all__ = [
     "build_catalog",
 ]
 
+# A unit's tier is the tech level of the building that unlocks it:
+# 1 below `_TIER_2_TECH_LEVEL`, 2 below `_TIER_3_TECH_LEVEL`, else 3.
+TIERS: Final[tuple[int, ...]] = (1, 2, 3)
+TOP_TIER: Final[int] = TIERS[-1]
+# The tiers past the first: where a side has its tech to choose from.
+UPPER_TIERS: Final[tuple[int, ...]] = TIERS[1:]
+
 
 class Kind(StrEnum):
-    """The registry a unit is listed in."""
+    """`StrEnum` because each value names a registry section in INI."""
 
     INFANTRY = "InfantryTypes"
     VEHICLE = "VehicleTypes"
@@ -36,7 +48,7 @@ class Kind(StrEnum):
 
 
 class Factory(StrEnum):
-    """The kind of building that produces a unit."""
+    """`StrEnum` because display and diagnostic text names factories."""
 
     BARRACKS = "barracks"
     WAR_FACTORY = "war factory"
@@ -44,54 +56,73 @@ class Factory(StrEnum):
     AIRFIELD = "airfield"
 
 
-class Role(StrEnum):
-    """A tag derived from a unit's data; a unit carries several."""
+class Aim(StrEnum):
+    """`StrEnum` naming the target class a unit hurts most."""
 
+    BUILDINGS = "buildings"
+    VEHICLES = "vehicles"
+    INFANTRY = "infantry"
+
+
+class Role(StrEnum):
+    """`StrEnum` for symmetric role tags derived from rules data."""
+
+    # Domain and locomotion.
     AIRBORNE = "airborne"
     NAVAL = "naval"
-    GUN = "gun"
-    AA = "aa"
-    AA_ONLY = "aa-only"
+    AMPHIBIOUS = "amphibious"
+    SUBTERRANEAN = "subterranean"
+    TELEPORTER = "teleporter"
+    DOCKED = "docked"
+
+    # Direct and indirect combat profile.
+    ARMED = "armed"
+    ANTI_AIR = "anti-air"
+    ANTI_AIR_ONLY = "anti-air-only"
     ANTI_INFANTRY = "anti-infantry"
-    ANTI_ARMOUR = "anti-armour"
-    DUAL = "dual"
+    ANTI_ARMOR = "anti-armor"
+    GENERALIST = "generalist"
+    MBT = "mbt"
     ARTILLERY = "artillery"
     SIEGE = "siege"
-    MBT = "mbt"
+    ANTI_GARRISON = "anti-garrison"
+    HEAVY_BOMBER = "heavy-bomber"
+
+    # Warhead and status effects.
+    EFFECT = "effect"
+    EMP = "emp"
+    TEMPORAL = "temporal"
+    MIND_CONTROL = "mind-control"
+    BOMBER = "bomber"
+    CHARGER = "charger"
+
+    # Support, reconnaissance and immunities.
     HEALER = "healer"
     REPAIRER = "repairer"
     DETECTOR = "detector"
-    TRANSPORT = "transport"
+    DISGUISE_DETECTOR = "disguise-detector"
+    PSIONIC_IMMUNE = "psionic-immune"
+    AMMO = "ammo"
+
+    # Agents and base operations.
     HERO = "hero"
     ENGINEER = "engineer"
     INFILTRATOR = "infiltrator"
+    HIJACKER = "hijacker"
+    OCCUPIER = "occupier"
+    DEPLOYER = "deployer"
+    DIGS_IN = "digs-in"
     HARVESTER = "harvester"
     MCV = "mcv"
-    DEPLOYER = "deployer"
-    DOCKED = "docked"
-    OCCUPIER = "occupier"
-    HIJACKER = "hijacker"
-    STEALTH = "stealth"
-    MIND_CONTROL = "mind-control"
-    # A weapon that disables, slows, freezes, marks or buffs rather than
-    # (or as well as) damaging.
-    EFFECT = "effect"
-    # Plants a timed bomb (Ivan bombs).
-    BOMBER = "bomber"
-    # A player's version: Ares converts it to an AI twin for the AI.
-    PLAYER_VERSION = "player-version"
-    # Fights by closing in: its weapon destroys it (`Suicide`), or it
-    # must deploy to fire the only weapon it has.
-    CHARGER = "charger"
-    # Digs in or unfolds where it stands (`IsSimpleDeployer`, infantry
-    # `Deployer`): it cannot give ground while it fights.
-    DIGS_IN = "digs-in"
-    # Takes its weapon from the infantry in its seat (`Gunner`).
+
+    # Transport and carrier mechanics.
+    TRANSPORT = "transport"
     GUNNER = "gunner"
-    # Its passengers fire from inside (`OpenTopped`).
     OPEN_TOPPED = "open-topped"
-    # Crosses water and land alike (an amphibious `MovementZone`).
-    AMPHIBIOUS = "amphibious"
+
+    # Stealth and engine conversion meta.
+    STEALTH = "stealth"
+    PLAYER_VERSION = "player-version"
 
 
 # The engine's base armour classes, in the order `Verses=` lists them.
@@ -111,7 +142,10 @@ _BASE_ARMORS: Final[tuple[str, ...]] = (
 _INFANTRY_ARMORS: Final[tuple[str, ...]] = ("none", "flak", "plate")
 _VEHICLE_ARMORS: Final[tuple[str, ...]] = ("light", "medium", "heavy")
 _BUILDING_ARMORS: Final[tuple[str, ...]] = ("wood", "steel", "concrete")
-_ARMOURED: Final[frozenset[str]] = frozenset({"medium", "heavy"})
+_HEAVY_HULL_ARMORS: Final[frozenset[str]] = frozenset({"medium", "heavy"})
+_BUILDING_ARMOR_SET: Final[frozenset[str]] = frozenset(_BUILDING_ARMORS)
+_VEHICLE_ARMOR_SET: Final[frozenset[str]] = frozenset(_VEHICLE_ARMORS)
+_INFANTRY_ARMOR_SET: Final[frozenset[str]] = frozenset(_INFANTRY_ARMORS)
 # Armour types inherit from one another; MO's chains are a few links
 # long.
 _ARMOR_DEPTH_MAX: Final[int] = 16
@@ -120,7 +154,9 @@ _FRAMES_PER_SECOND: Final[float] = 15.0
 # A weapon that reaches this many cells is fired from a distance.
 _REACH_MIN: Final[float] = 3.0
 # A single hit below this only carries an effect (EMP, a designator).
-_GUN_HIT_MIN: Final[float] = 10.0
+_ARMED_HIT_MIN: Final[float] = 10.0
+# Filters 1-damage aura/repair projectiles (`AA=yes`) out of anti-air.
+_ANTI_AIR_DPS_MIN: Final[float] = 2.0
 # One damage class must deal twice the other to count as specialised.
 _SPECIALISED_RATIO: Final[float] = 2.0
 _ARTILLERY_RANGE_MIN: Final[float] = 9.0
@@ -129,6 +165,15 @@ _MINIMUM_RANGE_MIN: Final[float] = 2.0
 _SIEGE_SHARE_MIN: Final[float] = 0.75
 _MBT_STRENGTH_MIN: Final[int] = 300
 _MBT_VEHICLE_DPS_MIN: Final[float] = 8.0
+# Heavy bombers drop point-blank payloads or arc heavy salvos on bases.
+_POINT_BLANK_BOMB_RANGE: Final[float] = 2.0
+_BOMBER_SALVO_MIN: Final[float] = 300.0
+_BOMBER_BUILDING_SHARE_MIN: Final[float] = 0.5
+# Default garrison firing reach when `[CombatDamage]` omits it.
+_OCCUPY_RANGE_DEFAULT: Final[float] = 6.0
+_OUTRANGE_MARGIN: Final[float] = 1.5
+_FORTIFIED_DEFENSE_COST: Final[int] = 800
+_FORTIFIED_DEFENSE_TECH: Final[int] = 4
 _TECH_LEVEL_MIN: Final[int] = 1
 # Skirmish's default tech level; higher levels lock a type away.
 _TECH_LEVEL_MAX: Final[int] = 10
@@ -147,6 +192,7 @@ _EFFECT_KEYS: Final[tuple[str, ...]] = (
     "AttachEffect.Duration",
     "AttachEffect.AttachTypes",
 )
+_EMP_KEYS: Final[tuple[str, ...]] = ("EMEffect", "EMP.Duration", "Paralyzes")
 # A warhead key set to one of these carries no effect.
 _OFF: Final[frozenset[str]] = frozenset({"no", "false", "0", ""})
 _NO_ARMOR: Final[str] = "none"
@@ -166,6 +212,8 @@ _ROCKETS: Final[tuple[tuple[str, str], ...]] = (
 _AMPHIBIOUS_ZONE: Final[str] = "amphibious"
 _JUMPJET_LOCOMOTOR: Final[str] = "{92612C46-F71F-11D1-AC9F-006008055BB5}"
 _FLY_LOCOMOTOR: Final[str] = "{4A582746-9839-11D1-B709-00A024DDAFD1}"
+_SUBTERRANEAN_LOCOMOTOR: Final[str] = "{4A582743-9839-11D1-B709-00A024DDAFD1}"
+_TELEPORT_LOCOMOTOR: Final[str] = "{4A582747-9839-11D1-AC9F-006008055BB5}"
 # YR's built-in generic prerequisites, read from `[General]`.
 _BUILT_IN_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("power", ("PrerequisitePower",)),
@@ -177,6 +225,7 @@ _BUILT_IN_GROUPS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
 )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Gun:
     """One of a unit's ground weapons, as its rules spell it.
@@ -195,6 +244,7 @@ class Gun:
     reload: float
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Firepower:
     """A unit's best damage per second against each class of target.
@@ -203,7 +253,7 @@ class Firepower:
         infantry: Mean over the infantry armours.
         vehicle: Mean over the vehicle armours.
         building: Mean over the building armours.
-        air: Mean over the vehicle armours, anti-air weapons only.
+        air: Mean over the aircraft armours, anti-air weapons only.
         hit: The strongest single ground hit.
         range: The longest ground weapon range, in cells.
         minimum_range: The longest ground weapon's minimum range.
@@ -230,7 +280,20 @@ class Firepower:
     against: Mapping[str, float]
     air_against: Mapping[str, float]
 
+    def damage_to(self, aim: Aim) -> float:
+        """Mean ground damage per second against a target class."""
+        match aim:
+            case Aim.BUILDINGS:
+                return self.building
+            case Aim.VEHICLES:
+                return self.vehicle
+            case Aim.INFANTRY:
+                return self.infantry
+            case _:
+                assert_never(aim)
 
+
+@final
 @dataclass(frozen=True, slots=True)
 class Unit:
     """A unit type and the roles its data gives it.
@@ -254,6 +317,8 @@ class Unit:
         seat_mode: Which weapon an infantry gives a gunner vehicle it
             rides (`IFVMode`).
         mounts: For a gunner vehicle, its firepower by seat mode.
+        affects: Every armour class any of its weapons touches (`Versus`
+            other than zero), zero-damage effect beams included.
     """
 
     id: str
@@ -271,6 +336,7 @@ class Unit:
     size_limit: int
     seat_mode: int
     mounts: Mapping[int, Firepower]
+    affects: frozenset[str] = frozenset()
 
     def has(self, *roles: Role) -> bool:
         """Whether the unit carries every role given.
@@ -283,7 +349,23 @@ class Unit:
         """
         return all(role in self.roles for role in roles)
 
+    @property
+    def aim(self) -> Aim:
+        """The target class this unit hurts or affects most."""
+        if self.has(Role.HEAVY_BOMBER):
+            return Aim.BUILDINGS
+        fire = self.firepower
+        if fire.building == 0 and fire.vehicle == 0 and fire.infantry == 0:
+            if self.affects & _BUILDING_ARMOR_SET:
+                return Aim.BUILDINGS
+            if self.affects & _VEHICLE_ARMOR_SET:
+                return Aim.VEHICLES
+            if self.affects & _INFANTRY_ARMOR_SET:
+                return Aim.INFANTRY
+        return max(Aim, key=fire.damage_to)
 
+
+@final
 @dataclass(frozen=True, slots=True)
 class TeamCast:
     """A superweapon only a team fires: Ares action 55 on its group.
@@ -308,6 +390,7 @@ class TeamCast:
     affects: frozenset[str] | None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Country:
     """A playable country and what its AI can field.
@@ -329,9 +412,22 @@ class Country:
         casts: The team-cast superweapons it can own, by group.
         chronosphere: Whether it can own a Chronosphere the AI may use.
         airfields: The aircraft factories it can own.
+        air_unlockers: Its aircraft factories, or for a side without
+            airfields (Foehn), the tech buildings unlocking its air.
         superweapon_buildings: The buildings at the top tech level it
             can own that grant a superweapon the AI uses: its strategic
             superweapons.
+        defense_buildings: Fortified base defences it can own.
+        inhibitor_buildings: Buildings it can own that block enemy
+            teleports or paradrops (`InhibitorRange`).
+        gap_buildings: Gap or cloak generators it can own.
+        mind_control_buildings: Base defences it can own that mind-
+            control attackers.
+        tech_upgrades: High-tier building upgrades (`PowersUpBuilding`)
+            it can own, checked via Phobos upgrade trigger conditions.
+        economy_buildings: High-tier economic multiplier buildings it
+            can own (ore purifiers, industrial plants, cloning vats).
+        harvesters: Harvester unit IDs it can build.
         absorber: A power plant it can own that infantry enter to boost
             (`InfantryAbsorb`), if any.
         tank_bunker: A tank bunker it can own (`Bunker`), if any.
@@ -351,7 +447,15 @@ class Country:
     casts: tuple[TeamCast, ...]
     chronosphere: bool
     airfields: tuple[str, ...]
+    air_unlockers: tuple[str, ...]
     superweapon_buildings: tuple[str, ...]
+    defense_buildings: tuple[str, ...]
+    inhibitor_buildings: tuple[str, ...]
+    gap_buildings: tuple[str, ...]
+    mind_control_buildings: tuple[str, ...]
+    tech_upgrades: tuple[str, ...]
+    economy_buildings: tuple[str, ...]
+    harvesters: tuple[str, ...]
     absorber: str | None
     tank_bunker: str | None
     battle_bunker: str | None
@@ -373,6 +477,7 @@ class Country:
         return next((c.group for c in self.casts if c.curtain), None)
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Catalog:
     """Every combat-relevant unit, and every playable country.
@@ -441,7 +546,7 @@ def build_catalog(rules: IniData) -> Catalog:
         if rules.has(name)
     )
     countries = tuple(
-        reader.country(country, side)
+        reader.country(country, side, units)
         for side, side_key in enumerate(rules.keys("Sides"), start=1)
         for country in rules.listed("Sides", side_key)
         if rules.flag(country, "Multiplay")
@@ -466,6 +571,7 @@ def build_catalog(rules: IniData) -> Catalog:
     )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _Arsenal:
     """What the superweapons a country can own let its teams do."""
@@ -475,6 +581,7 @@ class _Arsenal:
     buildings: tuple[str, ...]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class _Weapon:
     id: str
@@ -488,13 +595,25 @@ class _Weapon:
     anti_ground: bool
     lobbed: bool
     extra_warheads: tuple[str, ...] = ()
+    extra_hits: tuple[tuple[float, str], ...] = ()
 
     @property
     def salvo(self) -> float:
         """The damage of one firing, before the warhead's verses."""
         return self.damage * self.burst
 
+    @property
+    def active(self) -> bool:
+        """Whether the weapon or an extra warhead deals non-zero hit."""
+        return self.damage != 0 or any(dmg != 0 for dmg, _ in self.extra_hits)
 
+    @property
+    def positive(self) -> bool:
+        """Whether the weapon or an extra warhead deals positive hit."""
+        return self.damage > 0 or any(dmg > 0 for dmg, _ in self.extra_hits)
+
+
+@final
 class _Reader:
     """Rules lookups shared by the unit and country readers."""
 
@@ -514,6 +633,20 @@ class _Reader:
         # Aircraft wear armours of their own, which anti-air warheads
         # name in `Versus.<armor>`: anti-air is judged against them.
         self._air_armors = self._worn(pair for pair in units if self._flies(*pair))
+        self._occupy_range = rules.number(
+            "CombatDamage", "OccupyWeaponRange", _OCCUPY_RANGE_DEFAULT
+        )
+        # The armours of the buildings infantry fight from, whatever
+        # the rules call them.
+        self._garrison_armors = tuple(
+            sorted(
+                {
+                    self._armor(building)
+                    for building in self._buildings
+                    if rules.flag(building, "CanBeOccupied")
+                }
+            )
+        )
 
     def _worn(self, units: Iterable[tuple[str, Kind]]) -> tuple[str, ...]:
         """The armours a set of units wears, sorted."""
@@ -534,7 +667,8 @@ class _Reader:
 
     def unit(self, name: str, kind: Kind) -> Unit:
         rules = self._rules
-        firepower = self._firepower(name)
+        weapons = self._weapons(name)
+        firepower = self._profile(name, weapons)
         return Unit(
             id=rules.name(name),
             kind=kind,
@@ -543,16 +677,15 @@ class _Reader:
             strength=rules.integer(name, "Strength"),
             factory=self._factory_kind(name, kind),
             firepower=firepower,
-            ranged=self._profile(
-                name, [w for w in self._weapons(name) if w.range >= _REACH_MIN]
-            ),
-            roles=self._roles(name, kind, firepower),
+            ranged=self._profile(name, [w for w in weapons if w.range >= _REACH_MIN]),
+            roles=self._roles(name, kind, firepower, weapons),
             passengers=rules.integer(name, "Passengers"),
             armor=self._armor(name),
             size=rules.integer(name, "Size", 1),
             size_limit=rules.integer(name, "SizeLimit"),
             seat_mode=rules.integer(name, "IFVMode"),
             mounts=self._mounts(name),
+            affects=self._touched_armors(weapons),
         )
 
     def _factory_kind(self, name: str, kind: Kind) -> Factory:
@@ -565,6 +698,8 @@ class _Reader:
                 if self._is_naval(name):
                     return Factory.SHIPYARD
                 return Factory.WAR_FACTORY
+            case _:
+                assert_never(kind)
 
     def _is_naval(self, name: str) -> bool:
         rules = self._rules
@@ -574,7 +709,9 @@ class _Reader:
         zone = self._rules.token(name, "MovementZone")
         return zone.startswith(_AMPHIBIOUS_ZONE)
 
-    def _roles(self, name: str, kind: Kind, fire: Firepower) -> frozenset[Role]:
+    def _roles(
+        self, name: str, kind: Kind, fire: Firepower, weapons: list[_Weapon]
+    ) -> frozenset[Role]:
         rules = self._rules
         airborne = self._flies(name, kind)
         roles = _combat_roles(fire, kind=kind, airborne=airborne)
@@ -582,13 +719,33 @@ class _Reader:
             fire.infantry, fire.vehicle
         ):
             roles.add(Role.SIEGE)
+        if airborne and _is_heavy_bomber(fire, weapons):
+            roles.add(Role.HEAVY_BOMBER)
         yard = self._deploys_into_yard(name)
+        locomotor = rules.token(name, "Locomotor").upper()
+        # Ares requires `IsSimpleDeployer` on `Convert.Deploy` mode
+        # toggles; those hulls drive and fire without digging in.
+        digs_in = (
+            rules.flag(name, "IsSimpleDeployer") or rules.flag(name, "Deployer")
+        ) and rules.get(name, "Convert.Deploy") is None
         flags = (
             (airborne, Role.AIRBORNE),
             (self._is_naval(name), Role.NAVAL),
             (fire.heals, Role.HEALER),
             (fire.repairs, Role.REPAIRER),
             (rules.flag(name, "Sensors"), Role.DETECTOR),
+            (rules.flag(name, "DetectDisguise"), Role.DISGUISE_DETECTOR),
+            (rules.flag(name, "ImmuneToPsionics"), Role.PSIONIC_IMMUNE),
+            (
+                self._clears_garrison(name, fire, weapons, armed=Role.ARMED in roles),
+                Role.ANTI_GARRISON,
+            ),
+            (locomotor == _SUBTERRANEAN_LOCOMOTOR, Role.SUBTERRANEAN),
+            (
+                rules.flag(name, "Teleporter") or locomotor == _TELEPORT_LOCOMOTOR,
+                Role.TELEPORTER,
+            ),
+            (rules.integer(name, "Ammo") > 0, Role.AMMO),
             (rules.integer(name, "Passengers") > 0, Role.TRANSPORT),
             (rules.number(name, "BuildLimit") == 1, Role.HERO),
             (rules.flag(name, "Engineer"), Role.ENGINEER),
@@ -602,24 +759,51 @@ class _Reader:
             (rules.flag(name, "Occupier"), Role.OCCUPIER),
             (rules.flag(name, "VehicleThief"), Role.HIJACKER),
             (rules.flag(name, "Cloakable"), Role.STEALTH),
-            (self._warheads_have(name, ("MindControl",)), Role.MIND_CONTROL),
-            (self._warheads_have(name, _EFFECT_KEYS), Role.EFFECT),
-            (self._warheads_have(name, ("IvanBomb",)), Role.BOMBER),
-            (bool(rules.get(name, "Convert.HumanToComputer")), Role.PLAYER_VERSION),
-            (self._charges(name), Role.CHARGER),
+            (self._warheads_have(weapons, ("MindControl",)), Role.MIND_CONTROL),
+            (self._warheads_have(weapons, ("Temporal",)), Role.TEMPORAL),
+            (self._warheads_have(weapons, _EMP_KEYS), Role.EMP),
+            (self._warheads_have(weapons, _EFFECT_KEYS), Role.EFFECT),
+            (self._warheads_have(weapons, ("IvanBomb",)), Role.BOMBER),
             (
-                rules.flag(name, "IsSimpleDeployer") or rules.flag(name, "Deployer"),
-                Role.DIGS_IN,
+                rules.get(name, "Convert.HumanToComputer") is not None,
+                Role.PLAYER_VERSION,
             ),
+            (self._charges(name), Role.CHARGER),
+            (digs_in, Role.DIGS_IN),
             (rules.flag(name, "Gunner"), Role.GUNNER),
             (rules.flag(name, "OpenTopped"), Role.OPEN_TOPPED),
             (self._is_amphibious(name), Role.AMPHIBIOUS),
-            (bool(rules.get(name, "DeploysInto")) and not yard, Role.DEPLOYER),
+            (rules.get(name, "DeploysInto") is not None and not yard, Role.DEPLOYER),
         )
         roles.update(role for present, role in flags if present)
         if self._is_mbt(name, kind, roles, fire):
             roles.add(Role.MBT)
         return frozenset(roles)
+
+    def _clears_garrison(
+        self,
+        name: str,
+        fire: Firepower,
+        weapons: list[_Weapon],
+        *,
+        armed: bool,
+    ) -> bool:
+        """Whether a unit clears or outranges garrisoned buildings."""
+        rules = self._rules
+        if rules.flag(name, "Assaulter"):
+            return True
+        if (
+            armed
+            and fire.building > 0
+            and fire.range >= self._occupy_range + _OUTRANGE_MARGIN
+        ):
+            return True
+        return any(
+            rules.flag(warhead, f"Versus.{garrison}.PassiveAcquire")
+            for weapon in weapons
+            for warhead in (weapon.warhead, *weapon.extra_warheads)
+            for garrison in self._garrison_armors
+        )
 
     def _charges(self, name: str) -> bool:
         """Whether a unit fights by closing in on one target.
@@ -642,13 +826,25 @@ class _Reader:
         secondary = rules.get(name, "Secondary")
         return deployed and (secondary is None or not rules.has(secondary))
 
-    def _warheads_have(self, name: str, keys: tuple[str, ...]) -> bool:
-        """Whether any of the unit's weapons carries a warhead flag."""
+    def _warheads_have(self, weapons: Iterable[_Weapon], keys: tuple[str, ...]) -> bool:
+        """Whether any of the weapons carries a warhead flag."""
         return any(
             self._rules.token(warhead, key, "no") not in _OFF
-            for weapon in self._weapons(name)
+            for weapon in weapons
             for warhead in (weapon.warhead, *weapon.extra_warheads)
             for key in keys
+        )
+
+    def _touched_armors(self, weapons: Iterable[_Weapon]) -> frozenset[str]:
+        """Every armour class any of the weapons affects."""
+        return frozenset(
+            armor
+            for weapon in weapons
+            if weapon.anti_ground or weapon.anti_air
+            for warhead in (weapon.warhead, *weapon.extra_warheads)
+            if warhead
+            for armor in _BASE_ARMORS
+            if self._versus(warhead, armor) != 0
         )
 
     def _is_mbt(self, name: str, kind: Kind, roles: set[Role], fire: Firepower) -> bool:
@@ -657,28 +853,25 @@ class _Reader:
             kind is Kind.VEHICLE
             and Role.TRANSPORT not in roles
             and not rules.flag(name, "Gunner")
-            and self._base_armor(self._armor(name)) in _ARMOURED
+            and self._base_armor(self._armor(name)) in _HEAVY_HULL_ARMORS
             and rules.integer(name, "Strength") >= _MBT_STRENGTH_MIN
         )
         gun = (
             fire.vehicle >= _MBT_VEHICLE_DPS_MIN
-            and bool(roles & {Role.ANTI_ARMOUR, Role.DUAL})
+            and bool(roles & {Role.ANTI_ARMOR, Role.GENERALIST})
             and not roles & {Role.AIRBORNE, Role.NAVAL, Role.ARTILLERY}
         )
         return hull and gun
 
     def _deploys_into_yard(self, name: str) -> bool:
         target = self._rules.get(name, "DeploysInto")
-        return bool(target) and self._rules.flag(target or "", "ConstructionYard")
+        return target is not None and self._rules.flag(target, "ConstructionYard")
 
     def _harvests(self, name: str) -> bool:
         rules = self._rules
         return rules.flag(name, "Harvester") or rules.flag(name, "ResourceGatherer")
 
     # --- Weapons -----------------------------------------------------
-
-    def _firepower(self, name: str) -> Firepower:
-        return self._profile(name, self._weapons(name))
 
     def _mounts(self, name: str) -> Mapping[int, Firepower]:
         """A gunner vehicle's firepower with each of its weapons.
@@ -700,7 +893,7 @@ class _Reader:
 
     def _profile(self, name: str, fitted: list[_Weapon]) -> Firepower:
         """A unit's firepower with a set of weapons fitted."""
-        weapons = [w for w in fitted if w.damage != 0]
+        weapons = [w for w in fitted if w.active]
         ground = [w for w in weapons if w.anti_ground]
         # LandTargeting=1 keeps a unit off land targets; a ship still
         # hits ships, any other unit only aircraft.
@@ -774,25 +967,53 @@ class _Reader:
         rules = self._rules
         if name is None or not rules.has(name) or rules.flag(name, "NeverUse"):
             return None
+        weapon_range = rules.number(name, "Range")
+        # Negative range marks non-combat abilities such as YR's
+        # disguise `MakeupKit` (`Range=-2`).
+        if weapon_range < 0:
+            return None
         projectile = rules.get(name, "Projectile") or ""
+        damage = rules.number(name, "Damage")
+        extras = rules.listed(name, "ExtraWarheads")
+        extra_hits = tuple(
+            (extra_damage, warhead)
+            for warhead, extra_damage in zip(
+                extras, self._extra_damages(name, damage, len(extras)), strict=True
+            )
+            if rules.has(warhead)
+        )
         weapon = _Weapon(
             id=rules.name(name),
-            damage=rules.number(name, "Damage"),
+            damage=damage,
             burst=_at_least_one(rules.number(name, "Burst", 1.0)),
             rate=_at_least_one(rules.number(name, "ROF", 1.0)),
-            range=rules.number(name, "Range"),
+            range=weapon_range,
             minimum_range=rules.number(name, "MinimumRange"),
             warhead=rules.get(name, "Warhead") or "",
             anti_air=rules.flag(projectile, "AA"),
             anti_ground=rules.flag(projectile, "AG", default=True),
             lobbed=rules.flag(projectile, "Arcing"),
-            extra_warheads=rules.listed(name, "ExtraWarheads"),
+            extra_warheads=extras,
+            extra_hits=extra_hits,
         )
         if rules.flag(name, "Spawner"):
             return self._spawned(weapon, owner)
-        if weapon.damage <= 1:
+        if weapon.damage <= 1 and not extra_hits:
             return self._delivered(weapon, projectile, depth=0)
         return weapon
+
+    def _extra_damages(self, name: str, damage: float, count: int) -> list[float]:
+        """The damage each of a weapon's extra warheads deals.
+
+        Phobos reads `ExtraWarheads.DamageOverrides` by position and
+        uses the last listed value for the warheads past its end; with
+        no list at all every extra warhead deals the weapon's damage.
+        """
+        listed = self._rules.listed(name, "ExtraWarheads.DamageOverrides")
+        if not listed:
+            return [damage] * count
+        overrides = [parse_number(value, damage) for value in listed]
+        return [overrides[min(index, len(overrides) - 1)] for index in range(count)]
 
     def _delivered(self, weapon: _Weapon, projectile: str, *, depth: int) -> _Weapon:
         """The damage a carrier projectile hands on.
@@ -821,13 +1042,18 @@ class _Reader:
             burst=_at_least_one(rules.number(sub_name, "Burst", 1.0)),
             warhead=rules.get(sub_name, "Warhead") or "",
             extra_warheads=(),
+            extra_hits=(),
         )
         if sub.damage <= 1:
             sub_projectile = rules.get(sub_name, "Projectile") or ""
             sub = self._delivered(sub, sub_projectile, depth=depth + 1)
         count = _at_least_one(rules.number(counter, count_key, 1.0))
         return replace(
-            weapon, damage=sub.salvo * count, warhead=sub.warhead, extra_warheads=()
+            weapon,
+            damage=sub.salvo * count,
+            warhead=sub.warhead,
+            extra_warheads=(),
+            extra_hits=(),
         )
 
     def _spawned(self, weapon: _Weapon, owner: str) -> _Weapon:
@@ -853,6 +1079,7 @@ class _Reader:
             warhead=warhead,
             lobbed=True,
             extra_warheads=(),
+            extra_hits=(),
         )
 
     def _missile(self, craft: str) -> tuple[float, str]:
@@ -870,25 +1097,32 @@ class _Reader:
                 return rules.number("General", f"{prefix}Damage"), warhead or ""
         return 0.0, ""
 
+    def _salvo_against(self, weapon: _Weapon, armor: str) -> float:
+        base = max(weapon.damage, 0.0) * self._versus(weapon.warhead, armor)
+        riders = sum(
+            dmg * self._versus(warhead, armor)
+            for dmg, warhead in weapon.extra_hits
+            if dmg > 0
+        )
+        return weapon.burst * (base + riders)
+
     def _dps(self, weapon: _Weapon, armor: str) -> float:
-        versus = self._versus(weapon.warhead, armor)
-        return weapon.salvo * versus * _FRAMES_PER_SECOND / weapon.rate
+        return self._salvo_against(weapon, armor) * _FRAMES_PER_SECOND / weapon.rate
 
     def _best(self, weapons: Iterable[_Weapon], armors: tuple[str, ...]) -> float:
         """The best mean damage per second over some armours."""
         means = (
             sum(self._dps(weapon, armor) for armor in armors) / len(armors)
             for weapon in weapons
-            if weapon.damage > 0
+            if weapon.positive
         )
         return max((0.0, *means))
 
     def _hit(self, weapon: _Weapon) -> float:
-        if weapon.damage <= 0:
+        if not weapon.positive:
             return 0.0
         armors = _INFANTRY_ARMORS + _VEHICLE_ARMORS + _BUILDING_ARMORS
-        versus = max(self._versus(weapon.warhead, armor) for armor in armors)
-        return weapon.salvo * versus
+        return max(self._salvo_against(weapon, armor) for armor in armors)
 
     def _mends(self, weapon: _Weapon, armors: tuple[str, ...]) -> bool:
         if weapon.damage >= 0:
@@ -938,7 +1172,9 @@ class _Reader:
 
     # --- Countries ---------------------------------------------------
 
-    def country(self, country: str, side: int) -> Country:
+    def country(
+        self, country: str, side: int, catalog_units: Mapping[str, Unit]
+    ) -> Country:
         rules = self._rules
         mcv = next(
             (
@@ -959,6 +1195,11 @@ class _Reader:
             for name in rules.type_list(kind.value)
             if (tier := self._unit_tier(name, country, owned)) is not None
         )
+        airfields = tuple(
+            rules.name(b)
+            for b in self._owned(owned)
+            if self._produces(b) is Factory.AIRFIELD
+        )
         arsenal = self._arsenal(owned)
         return Country(
             id=rules.name(country),
@@ -972,15 +1213,90 @@ class _Reader:
             docks=rules.integer(airfield, "NumberOfDocks"),
             casts=arsenal.casts,
             chronosphere=arsenal.chronosphere,
-            airfields=tuple(
+            airfields=airfields,
+            air_unlockers=airfields or self._air_unlockers(units, owned, catalog_units),
+            superweapon_buildings=arsenal.buildings,
+            defense_buildings=self._defense_buildings(owned),
+            inhibitor_buildings=tuple(
                 rules.name(b)
                 for b in self._owned(owned)
-                if self._produces(b) is Factory.AIRFIELD
+                if rules.number(b, "InhibitorRange") > 0
             ),
-            superweapon_buildings=arsenal.buildings,
+            gap_buildings=tuple(
+                rules.name(b)
+                for b in self._owned(owned)
+                if rules.flag(b, "GapGenerator") or rules.flag(b, "CloakGenerator")
+            ),
+            mind_control_buildings=self._mind_control_buildings(owned),
+            tech_upgrades=tuple(
+                rules.name(b)
+                for b in self._owned(owned)
+                if rules.get(b, "PowersUpBuilding") is not None
+                and rules.integer(b, "TechLevel") >= _TIER_2_TECH_LEVEL
+            ),
+            economy_buildings=self._economy_buildings(owned),
+            harvesters=tuple(
+                catalog_units[name].id
+                for name in units
+                if name in catalog_units
+                and catalog_units[name].has(Role.HARVESTER)
+                and not catalog_units[name].has(Role.PLAYER_VERSION)
+            ),
             absorber=self._flagged(owned, "InfantryAbsorb", powered=True),
             tank_bunker=self._flagged(owned, "Bunker", powered=False),
             battle_bunker=self._flagged(owned, "CanBeOccupied", powered=False),
+        )
+
+    def _air_unlockers(
+        self,
+        units: Mapping[str, int],
+        owned: frozenset[str],
+        catalog_units: Mapping[str, Unit],
+    ) -> tuple[str, ...]:
+        """Tech buildings unlocking aircraft without airfields."""
+        rules = self._rules
+        found = (
+            rules.name(building)
+            for name in units
+            if name in catalog_units and catalog_units[name].has(Role.AIRBORNE)
+            for building in self._unlockers(name, owned)
+            if rules.integer(building, "TechLevel") >= _TIER_2_TECH_LEVEL
+            and self._produces(building) is None
+        )
+        return tuple(dict.fromkeys(found))
+
+    def _defense_buildings(self, owned: frozenset[str]) -> tuple[str, ...]:
+        rules = self._rules
+        return tuple(
+            rules.name(b)
+            for b in self._owned(owned)
+            if rules.flag(b, "IsBaseDefense")
+            and (
+                rules.integer(b, "Cost") >= _FORTIFIED_DEFENSE_COST
+                or rules.integer(b, "TechLevel") >= _FORTIFIED_DEFENSE_TECH
+            )
+        )
+
+    def _mind_control_buildings(self, owned: frozenset[str]) -> tuple[str, ...]:
+        rules = self._rules
+        return tuple(
+            rules.name(b)
+            for b in self._owned(owned)
+            if self._warheads_have(self._weapons(b), ("MindControl",))
+        )
+
+    def _economy_buildings(self, owned: frozenset[str]) -> tuple[str, ...]:
+        rules = self._rules
+        return tuple(
+            rules.name(b)
+            for b in self._owned(owned)
+            if rules.flag(b, "OrePurifier")
+            or rules.flag(b, "IndustrialPlant")
+            or rules.flag(b, "Cloning")
+            or (
+                rules.flag(b, "Refinery")
+                and rules.integer(b, "TechLevel") >= _TIER_2_TECH_LEVEL
+            )
         )
 
     def _owned(self, owned: frozenset[str]) -> Iterator[str]:
@@ -1158,7 +1474,7 @@ class _Reader:
         """For tiers 2 and 3, the building that unlocks most units."""
         rules = self._rules
         gates: dict[int, str] = {}
-        for tier in (2, 3):
+        for tier in UPPER_TIERS:
             counts: dict[str, int] = {}
             for name, unlock in units.items():
                 if unlock != tier:
@@ -1180,21 +1496,33 @@ class _Reader:
             yield from sorted(self._members(need) & owned)
 
 
+def _is_heavy_bomber(fire: Firepower, weapons: Iterable[_Weapon]) -> bool:
+    """Whether an aircraft drops heavy base-bombing payloads."""
+    if fire.building <= 0 or fire.building < _BOMBER_BUILDING_SHARE_MIN * max(
+        fire.infantry, fire.vehicle
+    ):
+        return False
+    return fire.range <= _POINT_BLANK_BOMB_RANGE or any(
+        weapon.anti_ground and weapon.lobbed and weapon.salvo >= _BOMBER_SALVO_MIN
+        for weapon in weapons
+    )
+
+
 def _combat_roles(fire: Firepower, *, kind: Kind, airborne: bool) -> set[Role]:
     roles: set[Role] = set()
-    if fire.air > 0:
-        roles.add(Role.AA)
+    if fire.air >= _ANTI_AIR_DPS_MIN:
+        roles.add(Role.ANTI_AIR)
         if fire.infantry == fire.vehicle == fire.building == 0:
-            roles.add(Role.AA_ONLY)
-    if fire.hit < _GUN_HIT_MIN:
+            roles.add(Role.ANTI_AIR_ONLY)
+    if fire.hit < _ARMED_HIT_MIN:
         return roles
-    roles.add(Role.GUN)
+    roles.add(Role.ARMED)
     if fire.infantry >= _SPECIALISED_RATIO * fire.vehicle:
         roles.add(Role.ANTI_INFANTRY)
     elif fire.vehicle >= _SPECIALISED_RATIO * fire.infantry:
-        roles.add(Role.ANTI_ARMOUR)
+        roles.add(Role.ANTI_ARMOR)
     else:
-        roles.add(Role.DUAL)
+        roles.add(Role.GENERALIST)
     if airborne:
         return roles
     long_gun = kind is not Kind.INFANTRY and fire.range >= _ARTILLERY_RANGE_MIN

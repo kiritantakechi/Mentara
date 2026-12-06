@@ -1,144 +1,160 @@
-"""Holding the base: watch, posts, patrol and the guards beyond it."""
+"""Base watches, building posts, counter-intel patrols and QRF."""
 
 from typing import Final
 lazy from collections.abc import Iterator, Mapping
 
-from mentara.mentalai import scripts as sc
-from mentara.mentalai.families._kit import (
-    GUARD,
+from mentara.mentalai import tactics
+from mentara.mentalai.families._base import (
     TIERS,
-    WATCH,
-    Context,
     Order,
+    PlanContext,
     Series,
     answering,
     at_tier,
     from_tier,
     on_call,
+    unlocked_by,
 )
-from mentara.mentalai.model import (
-    Gate,
-    Squad,
-)
-from mentara.mentalai.scripts import Script, Target
+from mentara.mentalai.model import Doctrine, Gate, Squad
 from mentara.mentalai.slots import (
-    AA,
-    FRONT,
+    ANTI_AIR,
+    DETECTOR,
+    RAIDER,
     SCREEN,
-    SKY_GUARD,
+    SENTRY,
+    VANGUARD,
     Seats,
-    fill,
+    fill_seats,
 )
+from mentara.mentalai.tactics import Target
 lazy from mentara.mentalai.catalog import Country
 
-# Anti-air holding the base: against an enemy airfield, against enemy
-# aircraft, and by interceptors.
-SKY_WATCH: Final[Script] = Script(5200, "Sky Guard", sc.stand_guard())
+__all__ = ["base_defense"]
 
-
-def defense(ctx: Context, country: Country) -> Iterator[Order]:
-    """Watch, posts, patrol, guards and anti-air against enemy air."""
-    yield from _base_watch(ctx, country)
-    yield from _posts(ctx, country)
-    yield from _patrol(ctx, country)
-    yield from _miner_guard(ctx, country)
-    yield from _tech_guard(ctx, country)
-    yield from _sky_guard(ctx, country)
-
-
-_WATCH_SEATS: Final[Seats] = ((FRONT, 2), (SCREEN, 2), (AA, 2))
-
-
-def _base_watch(ctx: Context, country: Country) -> Iterator[Order]:
-    """A watch at each tier, casting the home superweapons."""
-    script = Script(5000, "Base Watch", sc.watch(country.base_casts))
-    for tier in TIERS:
-        gate = at_tier(country, tier)
-        crew = fill(_WATCH_SEATS, ctx.fielded(country, tier), tier)
-        if gate is None or crew is None:
-            continue
-        squad = Squad(Series.WATCH.at(tier), f"Base Watch T{tier}", crew, script, WATCH)
-        yield from on_call(squad, gate, 60)
-
-
-# The classes of own building a watch is posted at, and their names.
-_POSTS: Final[Mapping[Target, str]] = frozendict(
+_WATCH_SEATS: Final[Seats] = ((VANGUARD, 2), (SCREEN, 2), (ANTI_AIR, 2))
+_POST_CLASSES: Final[Mapping[Target, str]] = frozendict(
     {
         Target.DEFENSES: "Defence",
         Target.FACTORIES: "Factory",
         Target.POWER: "Power",
     }
 )
-_POST_CODE: Final[int] = 5400
-# A class's posts are numbered ten apart, by tier.
 _POST_STEP: Final[int] = 10
 
 
-def _posts(ctx: Context, country: Country) -> Iterator[Order]:
-    """A watch's crew posted beside the defences, factories or power.
+def base_defense(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    """Watches, posts, patrols, guards and rapid-response QRFs."""
+    yield from _base_watch(ctx, country)
+    yield from _building_posts(ctx, country)
+    yield from _base_patrol(ctx, country)
+    yield from _sentry_patrol(ctx, country)
+    yield from _miner_guard(ctx, country)
+    yield from _tech_guard(ctx, country)
+    yield from _sky_guard(ctx, country)
+    yield from _rapid_response(ctx, country)
 
-    The base watch stands where the house gathers; MO's own AI kept
-    its defenders at its turrets and walked them between its buildings
-    (167 of its teams). These are base-defence teams too, so the engine
-    keeps as many posts and watches together as it kept watches.
-    """
+
+def _base_watch(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    script = tactics.base_watch(country.base_casts)
     for tier in TIERS:
         gate = at_tier(country, tier)
-        crew = fill(_WATCH_SEATS, ctx.fielded(country, tier), tier)
+        crew = fill_seats(_WATCH_SEATS, ctx.fielded(country, tier), tier)
         if gate is None or crew is None:
             continue
-        for place, (target, name) in enumerate(_POSTS.items(), start=1):
-            script = Script(_POST_CODE + target, f"{name} Post", sc.post(target))
+        squad = Squad(
+            Series.WATCH.at(tier),
+            f"Base Watch T{tier}",
+            crew,
+            script,
+            Doctrine.WATCH,
+        )
+        yield from on_call(squad, gate, 60)
+
+
+def _building_posts(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    for tier in TIERS:
+        gate = at_tier(country, tier)
+        crew = fill_seats(_WATCH_SEATS, ctx.fielded(country, tier), tier)
+        if gate is None or crew is None:
+            continue
+        for place, (target, name) in enumerate(_POST_CLASSES.items()):
             squad = Squad(
-                Series.WATCH.at(_POST_STEP * place + tier),
+                Series.POST.at(_POST_STEP * place + tier),
                 f"{name} Post T{tier}",
                 crew,
-                script,
-                WATCH,
+                tactics.building_post(target, name),
+                Doctrine.WATCH,
                 max_teams=1,
             )
             yield from on_call(squad, gate, 30)
 
 
-def _patrol(ctx: Context, country: Country) -> Iterator[Order]:
+def _base_patrol(ctx: PlanContext, country: Country) -> Iterator[Order]:
     gate = from_tier(country, 2)
-    crew = fill(((SCREEN, 2), (FRONT, 1), (AA, 1)), ctx.fielded(country, 2), 2)
+    crew = fill_seats(
+        ((SCREEN, 2), (VANGUARD, 1), (ANTI_AIR, 1)), ctx.fielded(country, 2), 2
+    )
     if gate is None or crew is None:
         return
-    script = Script(5100, "Patrol", sc.patrol())
-    squad = Squad(Series.PATROL.at(), "Patrol", crew, script, GUARD, max_teams=1)
+    squad = Squad(
+        Series.PATROL.at(),
+        "Patrol",
+        crew,
+        tactics.base_patrol(),
+        Doctrine.GUARD,
+        max_teams=1,
+    )
     yield from on_call(squad, gate, 15)
 
 
-def _miner_guard(ctx: Context, country: Country) -> Iterator[Order]:
-    """A guard that keeps to the house's nearest harvester.
+def _sentry_patrol(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    seats: Seats = ((SENTRY, 2), (DETECTOR, 1), (SCREEN, 1))
+    crew = fill_seats(seats, ctx.fielded(country, 2), 2, required=(SENTRY,))
+    gate = None if crew is None else unlocked_by(country, crew)
+    if crew is None or gate is None:
+        return
+    script = tactics.sentry_patrol()
+    squad = Squad(
+        Series.SENTRY.at(),
+        script.name,
+        crew,
+        script,
+        Doctrine.GUARD,
+        max_teams=1,
+    )
+    yield from on_call(squad, gate, 18)
 
-    A raid finds the harvesters out at the ore, away from the watch
-    and the posts; this guard moves with them.
-    """
+
+def _miner_guard(ctx: PlanContext, country: Country) -> Iterator[Order]:
     gate = from_tier(country, 1)
-    crew = fill(((FRONT, 1), (SCREEN, 2), (AA, 1)), ctx.fielded(country, 1), 1)
+    crew = fill_seats(
+        ((VANGUARD, 1), (SCREEN, 2), (ANTI_AIR, 1)), ctx.fielded(country, 1), 1
+    )
     if gate is None or crew is None:
         return
-    script = Script(5500, "Miner Guard", sc.post(Target.ORE_MINERS))
+    script = tactics.miner_guard()
     squad = Squad(
-        Series.MINER_GUARD.at(), script.name, crew, script, GUARD, max_teams=1
+        Series.MINER_GUARD.at(),
+        script.name,
+        crew,
+        script,
+        Doctrine.GUARD,
+        max_teams=1,
     )
     yield from on_call(squad, gate, 20)
 
 
-def _tech_guard(ctx: Context, country: Country) -> Iterator[Order]:
-    """A guard for tech the house has taken.
-
-    Tier-1 units, which the tech building it waits for does not put
-    beyond reach.
-    """
-    crew = fill(((SCREEN, 2), (FRONT, 1)), ctx.fielded(country, 1), 1)
+def _tech_guard(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    crew = fill_seats(((SCREEN, 2), (VANGUARD, 1)), ctx.fielded(country, 1), 1)
     if crew is None:
         return
-    script = Script(5300, "Tech Guard", sc.post(Target.TECH))
     squad = Squad(
-        Series.TECH_GUARD.at(), "Tech Guard", crew, script, GUARD, max_teams=1
+        Series.TECH_GUARD.at(),
+        "Tech Guard",
+        crew,
+        tactics.tech_guard(),
+        Doctrine.GUARD,
+        max_teams=1,
     )
     gates = (
         (f"Tech Guard {building}", Gate.house_owns(building))
@@ -147,15 +163,41 @@ def _tech_guard(ctx: Context, country: Country) -> Iterator[Order]:
     yield from answering(squad, gates, 10)
 
 
-def _sky_guard(ctx: Context, country: Country) -> Iterator[Order]:
-    """Anti-air that answers each kind of enemy airfield."""
-    seats: Seats = ((SKY_GUARD, 4), (SCREEN, 1))
-    crew = fill(seats, ctx.fielded(country, 2), 2, required=(SKY_GUARD,))
+def _sky_guard(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    seats: Seats = ((ANTI_AIR, 4), (SCREEN, 1))
+    crew = fill_seats(seats, ctx.fielded(country, 2), 2, required=(ANTI_AIR,))
     if crew is None:
         return
-    squad = Squad(Series.SKY_GUARD.at(), "Sky Guard", crew, SKY_WATCH, GUARD)
+    squad = Squad(
+        Series.SKY_GUARD.at(),
+        "Sky Guard",
+        crew,
+        tactics.sky_guard(),
+        Doctrine.GUARD,
+    )
     gates = (
         (f"Sky Guard vs {building}", Gate.enemy_owns(building))
-        for building in ctx.airfields
+        for building in ctx.air_unlockers
     )
     yield from answering(squad, gates, 40)
+
+
+def _rapid_response(ctx: PlanContext, country: Country) -> Iterator[Order]:
+    # Pure mobile combat vehicles: no walking infantry slows the QRF.
+    script = tactics.rapid_response()
+    for tier in TIERS:
+        gate = at_tier(country, tier)
+        crew = fill_seats(
+            ((RAIDER, 4),), ctx.fielded(country, tier), tier, required=(RAIDER,)
+        )
+        if gate is None or crew is None:
+            continue
+        squad = Squad(
+            Series.RAPID_RESPONSE.at(tier),
+            f"Rapid Response T{tier}",
+            crew,
+            script,
+            Doctrine.COUNTER,
+            max_teams=1,
+        )
+        yield from on_call(squad, gate, 22)

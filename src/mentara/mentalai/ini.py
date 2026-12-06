@@ -8,7 +8,7 @@ same either way.
 """
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, final
 lazy from collections.abc import Mapping
 
 __all__ = ["IniData", "parse_number", "split_list"]
@@ -18,6 +18,7 @@ _COMMENT: Final[str] = ";"
 _ON: Final[frozenset[str]] = frozenset("yt1")
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class IniData:
     """Sections of an INI file, keyed by lower-case name.
@@ -69,9 +70,11 @@ class IniData:
                 orders[current].append(key)
             sections[current][folded] = value.strip()
         return cls(
-            sections=sections,
-            names=names,
-            key_orders={name: tuple(keys) for name, keys in orders.items()},
+            sections=frozendict(
+                (name, frozendict(entries)) for name, entries in sections.items()
+            ),
+            names=frozendict(names),
+            key_orders=frozendict((name, tuple(keys)) for name, keys in orders.items()),
         )
 
     def has(self, section: str) -> bool:

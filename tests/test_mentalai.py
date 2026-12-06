@@ -2,31 +2,43 @@
 
 import struct
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
+from typing import final
 lazy from collections.abc import Mapping
 
 import pytest
 
-from mentara.mentalai import AIPlan, Catalog, IniData, build_catalog, plan_ai
-from mentara.mentalai.catalog import Factory, Role
-from mentara.mentalai.emit import (
-    render_ai_fragment,
-    render_option_fragment,
-    render_rules_fragment,
-)
-from mentara.mentalai.generate import AI_FRAGMENT, OPTION_FRAGMENT
-from mentara.mentalai.handling import stand_offs
-from mentara.mentalai.ini import split_list
-from mentara.mentalai.model import (
+from mentara.mentalai import (
+    AI_FRAGMENT,
+    OPTION_FRAGMENT,
+    RULES_FRAGMENT,
+    Aim,
+    AIPlan,
+    Catalog,
     Comparison,
     Condition,
+    Factory,
     Gate,
+    IniData,
     MindControl,
+    Role,
     ScriptType,
     TeamType,
     Trigger,
+    build_catalog,
+    plan_ai,
+    render_ai_fragment,
+    render_option_fragment,
+    render_rules_fragment,
+    stand_offs,
+    tactics,
 )
-lazy from mentara.mentalai.scripts import Lines
+from mentara.mentalai.families._base import Series, answering, joined
+from mentara.mentalai.ini import split_list
+from mentara.mentalai.model import TASK_FORCE_TYPES_MAX, Doctrine, Member, Squad
+from mentara.mentalai.slots import Slot, fill_seats
+lazy from mentara.mentalai.tactics import Lines
 
 # One side with one country. Its yard unlocks a barracks and a war
 # factory (tier 1), a radar (tech level 5, tier 2) and labs (tech level
@@ -647,6 +659,7 @@ PREFIX = "Alpha - Mental "
 ENHANCE = Path(__file__).resolve().parents[1] / "overlays" / "enhance"
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Fielded:
     """The fixture's plan, with its objects at hand by ID and label."""
@@ -756,9 +769,9 @@ def test_values_read_as_the_engine_reads_them() -> None:
 
 def test_roles_come_from_weapons_and_hulls(catalog: Catalog) -> None:
     units = catalog.units
-    assert units["tank"].has(Role.MBT, Role.ANTI_ARMOUR)
-    assert units["gi"].has(Role.ANTI_INFANTRY)
-    assert units["flak"].has(Role.AA, Role.AA_ONLY)
+    assert units["tank"].has(Role.MBT, Role.ANTI_ARMOR, Role.ARMED)
+    assert units["gi"].has(Role.ANTI_INFANTRY, Role.ARMED)
+    assert units["flak"].has(Role.ANTI_AIR, Role.ANTI_AIR_ONLY)
     assert units["arty"].has(Role.ARTILLERY, Role.SIEGE)
     assert units["medic"].has(Role.HEALER)
     assert units["hero"].has(Role.HERO)
@@ -768,7 +781,7 @@ def test_roles_come_from_weapons_and_hulls(catalog: Catalog) -> None:
 
 def test_anti_air_is_judged_against_aircraft_armour(catalog: Catalog) -> None:
     # Flak does nothing to vehicles; it hits the jet's own armour.
-    assert catalog.units["flak"].has(Role.AA)
+    assert catalog.units["flak"].has(Role.ANTI_AIR)
 
 
 def test_a_country_fields_units_by_tier(catalog: Catalog) -> None:
@@ -890,7 +903,7 @@ def test_every_combat_unit_takes_the_field(catalog: Catalog, plan: AIPlan) -> No
     jobs = {Role.HARVESTER, Role.MCV, Role.PLAYER_VERSION}
     for name in country.units:
         unit = catalog.units[name]
-        if unit.roles & {Role.GUN, Role.EFFECT} and not unit.roles & jobs:
+        if unit.roles & {Role.ARMED, Role.EFFECT} and not unit.roles & jobs:
             assert name in used, name
 
 
@@ -1517,6 +1530,7 @@ def test_the_shipped_triggers_reach_defined_teams() -> None:
     # task force or script would never form.
     ai = IniData.parse((ENHANCE / AI_FRAGMENT).read_text(encoding="utf-8"))
     option = IniData.parse((ENHANCE / OPTION_FRAGMENT).read_text(encoding="utf-8"))
+    rules_patch = IniData.parse((ENHANCE / RULES_FRAGMENT).read_text(encoding="utf-8"))
     assert option.get("Basic", "IgnoreGlobalAITriggers") == "yes"
     triggers = option.keys("AITriggerTypes")
     assert triggers
@@ -1526,3 +1540,701 @@ def test_the_shipped_triggers_reach_defined_teams() -> None:
         assert ai.has(team)
         assert ai.has(ai.get(team, "TaskForce") or "")
         assert ai.has(ai.get(team, "Script") or "")
+    script_lists = rules_patch.keys("AIScriptsList")
+    assert script_lists
+    for key in script_lists:
+        members = rules_patch.listed("AIScriptsList", key)
+        assert members
+        for script_id in members:
+            assert ai.has(script_id)
+
+
+def test_negative_range_disguise_and_extra_warheads_are_read_accurately() -> None:
+    extra_rules = (
+        RULES
+        + """
+[InfantryTypes]
+8=ARSON
+
+[VehicleTypes]
+19=SLICER
+
+[ARSON]
+TechLevel=5
+Owner=Alpha
+Prerequisite=PILE,RADR
+Cost=800
+Strength=120
+Primary=MakeupKit
+Secondary=Plant
+
+[MakeupKit]
+Damage=1
+ROF=30
+Range=-2
+Projectile=Bullet
+Warhead=SA
+
+[SLICER]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+Cost=1400
+Strength=500
+Armor=heavy
+Primary=SlashBeam
+
+[SlashBeam]
+Damage=1
+ROF=45
+Range=6
+Projectile=Bullet
+Warhead=Daze
+ExtraWarheads=AP,Wreck
+ExtraWarheads.DamageOverrides=60,30
+
+[VehicleTypes]
+20=TRIPLE
+
+[TRIPLE]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+Cost=1400
+Strength=500
+Armor=heavy
+Primary=TripleBeam
+
+; Two extra warheads, one override: the second takes the last listed.
+[TripleBeam]
+Damage=1
+ROF=45
+Range=6
+Projectile=Bullet
+Warhead=Daze
+ExtraWarheads=AP,Wreck
+ExtraWarheads.DamageOverrides=60
+"""
+    )
+    cat = build_catalog(IniData.parse(extra_rules))
+    arson = cat.units["arson"]
+    assert arson.has(Role.BOMBER)
+    assert arson.aim is Aim.BUILDINGS
+    assert arson.firepower.infantry == 0
+    slicer = cat.units["slicer"]
+    assert slicer.has(Role.ARMED, Role.MBT)
+    assert slicer.firepower.vehicle > 20.0
+    assert slicer.firepower.building > 20.0
+    # Phobos gives a warhead past the end of the overrides the last
+    # one listed, not the weapon's own damage of 1: Wreck hits for 60
+    # where Slicer's hits for 30 (it would do 32 a salvo to buildings,
+    # not 150, on the weapon's damage).
+    triple = cat.units["triple"]
+    assert slicer.firepower.building == pytest.approx(30.0)
+    assert triple.firepower.building == pytest.approx(50.0)
+
+
+def test_mode_toggles_keep_range_heavy_bombers_and_effect_craft() -> None:
+    extra_rules = (
+        RULES
+        + """
+[VehicleTypes]
+19=MOBILE_MLRS
+
+[AircraftTypes]
+1=BLIMP
+2=FREEZER
+
+[MOBILE_MLRS]
+TechLevel=8
+Owner=Alpha
+Prerequisite=ANYWEAP,LABS
+IsSimpleDeployer=yes
+Convert.Deploy=MOBILE_MLRS
+Cost=1800
+Strength=300
+Armor=light
+Primary=RocketPod
+
+[RocketPod]
+Damage=120
+ROF=120
+Range=14
+MinimumRange=4
+Projectile=Lob
+Warhead=HE
+
+[BLIMP]
+TechLevel=8
+Owner=Alpha
+Prerequisite=ANYWEAP,LABS
+JumpJet=yes
+Cost=2500
+Strength=2000
+Armor=jet
+Primary=CarpetBomb
+
+[CarpetBomb]
+Damage=450
+ROF=80
+Range=1.5
+Projectile=Bullet
+Warhead=BombHE
+
+[BombHE]
+Verses=100%,100%,100%,70%,70%,70%,85%,85%,85%,100%,100%
+
+[FREEZER]
+TechLevel=5
+Owner=Alpha
+Prerequisite=AIRF
+Cost=1400
+Strength=250
+Armor=jet
+Primary=FreezeRay
+
+[FreezeRay]
+Damage=0
+ROF=30
+Range=7
+Projectile=Bullet
+Warhead=ChillWH
+
+[ChillWH]
+AttachEffect.Duration=90
+Verses=100%,100%,100%,100%,100%,100%,0%,0%,0%,0%,0%
+"""
+    )
+    cat = build_catalog(IniData.parse(extra_rules))
+    mlrs = cat.units["mobile_mlrs"]
+    assert not mlrs.has(Role.DIGS_IN)
+    assert stand_offs(cat)["RocketPod"] == 13.0
+    blimp = cat.units["blimp"]
+    assert blimp.has(Role.HEAVY_BOMBER)
+    assert blimp.aim is Aim.BUILDINGS
+    freezer = cat.units["freezer"]
+    assert freezer.has(Role.EFFECT)
+    assert freezer.aim is Aim.VEHICLES
+
+
+def test_phobos_script_lists_and_ammo_waits_are_well_formed(
+    fielded: Fielded, plan: AIPlan
+) -> None:
+    assert len(plan.script_lists) == 2
+    rules_ini = IniData.parse(render_rules_fragment(plan))
+    for index, group in enumerate(plan.script_lists):
+        assert rules_ini.listed("AIScriptsList", str(index)) == group
+        for script_id in group:
+            sub = fielded.scripts[script_id]
+            assert sub.lines[-1] == (16005, 0)
+    playbook = fielded.named["Playbook Line T2"]
+    adaptive_raid = fielded.named["Adaptive Raid T2"]
+    assert any(action == 16004 for action, _ in fielded.lines(playbook))
+    assert any(action == 16004 for action, _ in fielded.lines(adaptive_raid))
+    assert not any(call.steady for call in fielded.calls(adaptive_raid))
+    for script in plan.scripts:
+        lines = script.lines
+        for idx, (action, argument) in enumerate(lines):
+            if action == 16004:
+                assert 0 <= argument < len(plan.script_lists)
+            if action == 10101:
+                assert idx > 0
+                assert lines[idx - 1][0] == 16001
+                assert lines[idx + 1] == (16002, 0)
+
+
+def test_phobos_general_and_hold_members_keys(
+    fielded: Fielded, option: IniData
+) -> None:
+    assert option.get("General", "GatherWhenMCVDeploy") == "no"
+    assert option.integer("General", "KeepRange.EarlyStopFrame") == 15
+    # Phobos reads these two from `[AI]`; under `[General]` they did
+    # nothing.
+    assert option.get("AI", "AIAutoDeployMCV") == "yes"
+    assert option.get("AI", "AIBiasSpawnCell") == "yes"
+    assert option.get("General", "AIAutoDeployMCV") is None
+    assert option.get("General", "AIBiasSpawnCell") is None
+    # A TeamType's `SetRecruitableOnLiberate` is an integer: Phobos
+    # cannot parse "no" and falls back to the `[General]` value, 1.
+    ai_ini = IniData.parse(render_ai_fragment(fielded.plan))
+    emplace = fielded.named["Emplace OUTPOST"]
+    redeploy = fielded.named["Redeploy MCV"]
+    line = fielded.named["Line T2"]
+    assert ai_ini.get(emplace.id, "SetRecruitableOnLiberate") == "0"
+    assert ai_ini.get(redeploy.id, "SetRecruitableOnLiberate") == "0"
+    assert ai_ini.get(line.id, "SetRecruitableOnLiberate") is None
+    assert option.get("General", "SetRecruitableOnLiberate") == "1"
+
+
+def test_tactical_scenarios_cover_diverse_battlefield_conditions() -> None:
+    scenario_rules = (
+        RULES
+        + """
+[Sides]
+GDI=Alpha
+Nod=Beta
+
+[Countries]
+0=Alpha
+1=Beta
+
+[Beta]
+Multiplay=yes
+
+[BuildingTypes]
+12=TURRET
+13=INHIB
+14=GAPGEN
+15=PSITWR
+16=PURIFIER
+17=TECHPLUG
+18=CLDPAD
+19=BYARD
+20=BPOWR
+21=BPILE
+22=BWEAP
+
+[BYARD]
+TechLevel=1
+Owner=Beta
+ConstructionYard=yes
+Factory=BuildingType
+
+[BPOWR]
+TechLevel=1
+Owner=Beta
+Prerequisite=BYARD
+
+[BPILE]
+TechLevel=1
+Owner=Beta
+Prerequisite=BPOWR
+Factory=InfantryType
+
+[BWEAP]
+TechLevel=2
+Owner=Beta
+Prerequisite=BPILE
+Factory=UnitType
+
+[CLDPAD]
+TechLevel=6
+Owner=Beta
+Prerequisite=BWEAP
+
+[TURRET]
+TechLevel=6
+Owner=Alpha,Beta
+Prerequisite=RADR
+IsBaseDefense=yes
+Cost=1200
+Primary=Cannon
+
+[INHIB]
+TechLevel=7
+Owner=Beta
+Prerequisite=CLDPAD
+InhibitorRange=12
+
+[GAPGEN]
+TechLevel=7
+Owner=Alpha
+Prerequisite=RADR
+GapGenerator=yes
+
+[PSITWR]
+TechLevel=6
+Owner=Beta
+Prerequisite=CLDPAD
+IsBaseDefense=yes
+Cost=1500
+Primary=Control
+
+[PURIFIER]
+TechLevel=7
+Owner=Alpha
+Prerequisite=RADR
+OrePurifier=yes
+
+[TECHPLUG]
+TechLevel=8
+Owner=Beta
+Prerequisite=CLDPAD
+PowersUpBuilding=CLDPAD
+
+[InfantryTypes]
+8=DOG
+9=CHRONO
+
+[VehicleTypes]
+19=ROBO
+20=AMPH
+21=DRILL
+22=MOLE
+23=BMING
+24=BWASP
+
+[DOG]
+TechLevel=2
+Owner=Alpha
+Prerequisite=PILE
+DetectDisguise=yes
+Sensors=yes
+Speed=8
+Cost=200
+Strength=100
+Primary=Rifle
+
+[CHRONO]
+TechLevel=8
+Owner=Alpha
+Prerequisite=PILE,LABS
+Teleporter=yes
+Cost=1500
+Strength=125
+Primary=EraseBeam
+
+[EraseBeam]
+Damage=8
+ROF=50
+Range=6
+Projectile=Bullet
+Warhead=TimeWH
+
+[TimeWH]
+Temporal=yes
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,0%,0%
+
+[ROBO]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+ImmuneToPsionics=yes
+Cost=700
+Strength=350
+Armor=medium
+Primary=Cannon
+
+[AMPH]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+MovementZone=AmphibiousDestroyer
+Speed=9
+Cost=950
+Strength=380
+Armor=medium
+Primary=Cannon
+
+[DRILL]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+Locomotor={4A582743-9839-11D1-B709-00A024DDAFD1}
+Passengers=5
+SizeLimit=2
+Speed=7
+Cost=850
+Strength=400
+Armor=medium
+
+[MOLE]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+Locomotor={4A582743-9839-11D1-B709-00A024DDAFD1}
+Speed=7
+Cost=900
+Strength=420
+Armor=heavy
+Primary=Cannon
+
+[BMING]
+TechLevel=2
+Owner=Beta
+Prerequisite=BWEAP
+DeploysInto=BYARD
+Cost=3000
+Strength=1000
+Armor=heavy
+
+[BWASP]
+TechLevel=6
+Owner=Beta
+Prerequisite=BWEAP,CLDPAD
+JumpJet=yes
+Speed=12
+Cost=1100
+Strength=180
+Armor=jet
+Primary=Cannon
+Secondary=FlakGun
+
+[General]
+BaseUnit=MCV,BMING
+"""
+    )
+    cat = build_catalog(IniData.parse(scenario_rules))
+    beta = next(c for c in cat.countries if c.id == "Beta")
+    assert (beta.airfields, beta.air_unlockers) == ((), ("CLDPAD",))
+
+    built = plan_ai(cat)
+    alpha_teams = {
+        t.name.removeprefix(PREFIX): t for t in built.teams if t.name.startswith(PREFIX)
+    }
+    scripts = {s.id: s.lines for s in built.scripts}
+    crews = {tf.id: tf.members for tf in built.task_forces}
+    calls_by_team: dict[str, list[Trigger]] = {}
+    for trig in built.triggers:
+        calls_by_team.setdefault(trig.team, []).append(trig)
+
+    # Foehn-style air unlockers trigger Sky Guard and Interceptors.
+    assert Gate.enemy_owns("CLDPAD") in {
+        c.gate for c in calls_by_team[alpha_teams["Sky Guard"].id]
+    }
+    assert Gate.enemy_owns("CLDPAD") in {
+        c.gate for c in calls_by_team[alpha_teams["Intercept"].id]
+    }
+
+    # Anti-turtle Fortress Breaker & soft-structure Turtle Bypass.
+    breaker = alpha_teams["Fortress Breaker"]
+    assert Gate.enemy_owns("TURRET", 3) in {c.gate for c in calls_by_team[breaker.id]}
+    assert (10101, 0) in scripts[breaker.script]
+    assert (14001, 8) in scripts[breaker.script]
+    bypass = alpha_teams["Turtle Bypass"]
+    assert (10011, 36) in scripts[bypass.script]
+
+    # SEAD vs inhibitors and gap generators.
+    inhib = alpha_teams["SEAD Inhibitor Strike"]
+    assert [c.gate for c in calls_by_team[inhib.id]] == [Gate.enemy_owns("INHIB")]
+    assert (10011, 30) in scripts[inhib.script]
+    gap = alpha_teams["SEAD Generator Strike"]
+    assert [c.gate for c in calls_by_team[gap.id]] == [Gate.enemy_owns("GAPGEN")]
+    assert (10011, 28) in scripts[gap.script]
+
+    # Psionic-immune hunters answer mind-control units and towers.
+    psi_hunt = alpha_teams["Psionic Hunters"]
+    assert crews[psi_hunt.task_force] == ((5, "ROBO"),)
+    psi_gates = {c.gate for c in calls_by_team[psi_hunt.id]}
+    assert {Gate.enemy_owns("PSITWR"), Gate.enemy_owns("PSI")} <= psi_gates
+    assert (10011, 13) in scripts[psi_hunt.script]
+
+    # Counter-intel Sentry Patrol, Urban Sweep, Rapid Response & Surge.
+    assert "DOG" in {u for _, u in crews[alpha_teams["Sentry Patrol"].task_force]}
+    assert (0, 10) in scripts[alpha_teams["Urban Sweep T2"].script]
+    assert (10011, 8) in scripts[alpha_teams["Rapid Response T2"].script]
+    surge = alpha_teams["Armored Surge"]
+    assert [c.gate for c in calls_by_team[surge.id]] == [Gate.house_owns("WEAP", 2)]
+
+    # Anti-boom harvester & purifier punish.
+    anti_boom = alpha_teams["Anti-Boom Raid"]
+    boom_gates = {c.gate for c in calls_by_team[anti_boom.id]}
+    assert {Gate.enemy_owns("HARV", 4), Gate.enemy_owns("PURIFIER")} <= boom_gates
+
+    # Amphibious raid & River Pincer, subterranean tunnel ops, temporal
+    # strike (not stranded in leftovers), and Phobos upgrade snipe.
+    assert "AMPH" in {u for _, u in crews[alpha_teams["Amphibious Raid T2"].task_force]}
+    assert "River Pincer T2" in alpha_teams
+    assert "DRILL" in {
+        u for _, u in crews[alpha_teams["Tunnel Capture vs Tech Lab"].task_force]
+    }
+    assert "DRILL" in {
+        u for _, u in crews[alpha_teams["Tunnel Rush vs Power"].task_force]
+    }
+    assert crews[alpha_teams["Tunnel Ambush MOLE"].task_force] == ((4, "MOLE"),)
+    # Each route has transports of its own: the drill rides no drop by
+    # land, which would be the tunnel drop over again.
+    by_land = (
+        name for name in alpha_teams if name.startswith(("Rush vs", "Engineer Drop"))
+    )
+    assert all(
+        "DRILL" not in {u for _, u in crews[alpha_teams[name].task_force]}
+        for name in by_land
+    )
+    assert crews[alpha_teams["Temporal Strike CHRONO"].task_force] == ((3, "CHRONO"),)
+    assert "Strike Group CHRONO" not in alpha_teams
+    tech_snipe = alpha_teams["Tech Decapitation"]
+    assert [c.gate for c in calls_by_team[tech_snipe.id]] == [
+        Gate.enemy_owns("TECHPLUG")
+    ]
+    assert (10011, 23) in scripts[tech_snipe.script]
+    assert tech_snipe.conduct.enemy_only
+
+
+def test_each_kind_of_squad_has_numbers_of_its_own() -> None:
+    # The blocks tile the four digits without overlap, so no two
+    # families can hand out the same number.
+    blocks = sorted((series.value for series in Series), key=lambda b: b.start)
+    assert blocks[0].start > 0
+    assert blocks[-1].stop == 10**4
+    assert all(a.stop <= b.start for a, b in pairwise(blocks))
+    assert Series.holding(Series.SENTRY.at()) is Series.SENTRY
+    assert Series.LINE.variant(2, rank=1) == 112
+    with pytest.raises(ValueError, match="no series holds"):
+        Series.holding(0)
+
+
+def test_calls_that_answer_gates_stay_in_their_series(catalog: Catalog) -> None:
+    # A squad with a trigger per building is numbered on from its own
+    # number; more buildings than its block holds must not run into
+    # the next family's numbers.
+    squad = Squad(
+        Series.SENTRY.at(),
+        "Sentry",
+        (Member(1, catalog.units["gi"], 2),),
+        tactics.sentry_patrol(),
+        Doctrine.GUARD,
+    )
+    room = len(Series.SENTRY.value) - 1
+    gates = [(f"Gate {n}", Gate.enemy_owns("YARD")) for n in range(room + 1)]
+    assert len(list(answering(squad, gates[:room], 10))) == room + 1
+    with pytest.raises(ValueError, match="runs past its series"):
+        list(answering(squad, gates, 10))
+
+
+def test_a_squad_is_a_crew_a_task_force_can_hold(catalog: Catalog) -> None:
+    gi = catalog.units["gi"]
+    script = tactics.sentry_patrol()
+    with pytest.raises(ValueError, match="listed twice"):
+        Squad(1, "Twins", (Member(1, gi, 2), Member(2, gi, 3)), script, Doctrine.GUARD)
+    with pytest.raises(ValueError, match="member types"):
+        Squad(1, "Nobody", (), script, Doctrine.GUARD)
+    # Crews put together from parts seat a shared unit once.
+    crew = joined((Member(1, gi, 2),), (Member(2, gi, 8),))
+    assert crew == (Member(3, gi, 8),)
+
+
+def test_a_required_seat_is_never_dropped_for_want_of_room(catalog: Catalog) -> None:
+    # A TaskForce holds six member types. A seventh seat was skipped
+    # without a word, even one the squad was told it needs.
+    units = [u for u in catalog.units.values() if not u.has(Role.PLAYER_VERSION)]
+    seats = tuple(
+        (Slot(unit.id, lambda u, unit=unit: u is unit, lambda _u, _t: 1.0, rank=1), 1)
+        for unit in units[:7]
+    )
+    last = seats[-1][0]
+    crew = fill_seats(seats, units, 1)
+    assert crew is not None
+    assert len(crew) == TASK_FORCE_TYPES_MAX
+    assert fill_seats(seats, units, 1, required=(last,)) is None
+
+
+def test_garrison_armours_come_from_the_rules() -> None:
+    # Whatever armour the rules give a building infantry fight from,
+    # a warhead set to pick it out clears garrisons.
+    rules = (
+        RULES
+        + """
+[BuildingTypes]
+12=TOWER
+
+[TOWER]
+TechLevel=-1
+CanBeOccupied=yes
+Armor=brick
+
+[InfantryTypes]
+8=SAPR
+
+[SAPR]
+TechLevel=1
+Owner=Alpha
+Prerequisite=PILE
+Cost=300
+Strength=100
+Primary=Satchel
+
+[Satchel]
+Damage=30
+ROF=40
+Range=2
+Projectile=Bullet
+Warhead=SatchelWH
+
+[SatchelWH]
+Verses=100%,100%,100%,10%,10%,10%,10%,10%,10%,0%,0%
+Versus.brick.PassiveAcquire=yes
+"""
+    )
+    cat = build_catalog(IniData.parse(rules))
+    assert cat.units["sapr"].has(Role.ANTI_GARRISON)
+    assert not cat.units["gi"].has(Role.ANTI_GARRISON)
+
+
+def test_pitfall_guards_prevent_global_focus_leaks_and_role_pollution(
+    fielded: Fielded, plan: AIPlan
+) -> None:
+    # Phobos 14004 mutates HouseExt globally; surgical raids use
+    # per-TeamType `OnlyTargetHouseEnemy` instead.
+    assert all(action != 14004 for script in plan.scripts for action, _ in script.lines)
+    assert fielded.named["Adaptive Raid T2"].conduct.enemy_only
+
+    # Phobos ground-attack teams omit `ANTI_AIR_ONLY` escorts (`FLAK`).
+    assert "FLAK" not in fielded.units(fielded.named["Superweapon Snipe"])
+    assert "FLAK" not in fielded.units(fielded.named["Curtain Charge"])
+
+    # A place past a series' block is an error, not the next series.
+    with pytest.raises(ValueError, match="Series\\.LINE has no place 50"):
+        Series.LINE.at(50)
+
+    # 1-damage jammer beams are not tagged anti-air or siege, and
+    # passengerless Gunner IFVs stay out of single-role raids.
+    pitfall_rules = (
+        RULES
+        + """
+[VehicleTypes]
+19=JAMMER
+20=ARMED_IFV
+
+[JAMMER]
+TechLevel=5
+Owner=Alpha
+Prerequisite=ANYWEAP,RADR
+MovementZone=AmphibiousDestroyer
+Cost=900
+Strength=350
+Armor=light
+Primary=JamAura
+
+[JamAura]
+Damage=1
+ROF=30
+Range=8
+Projectile=JamWave
+Warhead=JamWH
+
+[JamWave]
+AA=yes
+AG=yes
+
+[JamWH]
+EMP.Duration=45
+Verses=0%,0%,0%,100%,100%,100%,100%,100%,100%,0%,0%
+Versus.jet=100%
+
+[ARMED_IFV]
+TechLevel=2
+Owner=Alpha
+Prerequisite=ANYWEAP
+Passengers=1
+SizeLimit=1
+Gunner=yes
+WeaponCount=2
+Weapon1=Cannon
+Weapon2=Cannon
+Primary=Cannon
+Speed=10
+Cost=600
+Strength=250
+Armor=light
+"""
+    )
+    cat = build_catalog(IniData.parse(pitfall_rules))
+    jammer = cat.units["jammer"]
+    assert jammer.has(Role.EFFECT, Role.EMP)
+    assert not jammer.has(Role.ANTI_AIR)
+    assert not jammer.has(Role.ANTI_GARRISON)
+    built = Fielded.of(plan_ai(cat))
+    for raid_name in ("Blitz T2", "Economy Raid T1", "Power Raid T1", "Feint T1"):
+        assert "ARMED_IFV" not in built.units(built.named[raid_name])
+        assert "CARRIER" not in built.units(built.named[raid_name])

@@ -429,7 +429,8 @@ profile may stop at any layer but never skips one (a contract test checks
   - **`INI/Game Options/Mental AI.patch.ini/`**: the Mental AI's
     triggers, generated into the client's "Mental AI Boost" option.
   - **`expandmo99.mix/rulesmo.patch.ini/mentalai.ini`**: the Mental
-    AI's Phobos target lists, generated.
+    AI's Phobos `[AITargetTypes]` and `[AIScriptsList]` pools,
+    generated.
   - **Mental AI** ("终结级AI强化", MO's "Mental AI Boost" game option).
     MO's option only made the AI faster and richer: shorter team delays,
     factory cloning, start cash, a larger harvest bonus and more
@@ -459,13 +460,40 @@ profile may stop at any layer but never skips one (a contract test checks
       not check unit prerequisites when it fills a team. A unit's tier
       is the tech level of the building that unlocks it (up to 4, 5-7,
       8 and up).
-    - Volume: about 385 triggers per country, 4,616 in all on 3,134
+    - Volume: about 467 triggers per country, 5,604 in all on 3,474
       teams (MO's own AI has 1,200 triggers). Each team is a set of role
       slots, each filled by the best-scoring unit the country fields at
       the team's tier (at most six member types). The AI skips unit
       prerequisites, so each trigger holds its tier back: tier 1 runs
       until the country owns its tier-2 building (the one that unlocks
       most of that tier), higher tiers once it owns theirs.
+    - Scenario tactics & Phobos playbooks: alongside standard lines,
+      mid- and late-tier **playbook lines** and **adaptive raids** draw
+      from shared `[AIScriptsList]` sub-playbooks via Phobos `16004`
+      (`PickRandomScript`) and return via `16005`
+      (`JumpBackToPreviousScript`), choosing among blackout, industrial,
+      urban-clearing, attrition and rear-hook openings without hitting
+      the 50-line ScriptType limit. Owning two war factories unlocks an
+      **armored surge**; enemy garrisoned cities face **urban sweeps**;
+      turtling bases with three or more fortified defences trigger
+      ammo-synced **fortress breakers** (Phobos `10101`
+      `WaitUntilFullAmmo` + EMP + `14001` weight escalation) alongside
+      **turtle bypass** raids targeting soft structures (`Target 36`);
+      greedy economies (four harvesters or an economic multiplier) face
+      **anti-boom raids**; enemy mind controllers and psychic towers are
+      hunted by psionic-immune **psionic hunters** (`Target 13`);
+      inhibitors, jammers and gap/cloak generators draw **SEAD strikes**
+      (`Target 30`, `29`, `28`); Foehn's airfield-less aircraft tech
+      buildings (`air_unlockers`) raise **sky guards** and
+      **interceptors** like conventional airfields; **sentry patrols**
+      sweep high-value buildings with disguise detectors, and **rapid
+      response** squads answer threats to the house (`Target 8`, `34`);
+      amphibious combat hulls run **amphibious raids** and two-team
+      **river pincers**; subterranean drills and strikers run **tunnel
+      captures, sabotages, rushes and ambushes**; teleporters and
+      temporal erasers run blink **temporal strikes**; and enemy
+      `PowersUpBuilding` tech plugs trigger Phobos **tech
+      decapitations**.
     - Assault: a combined-arms **line** at every tier (four front
       tanks, an anti-infantry screen, anti-air, from tier 2 artillery, a
       healer or repairer and a detector, at tier 3 a hero) in three
@@ -630,15 +658,18 @@ profile may stop at any layer but never skips one (a contract test checks
       infantry that wreck the most buildings for their cost and rides
       in beside the enemy's power, factories or yard, where they get
       out and fight on vanilla quarries (six Flamethrowers in a
-      Borillo, as MO's "Borillo Rush"; SEALs by Stallion; Brutes by
-      Driller), and **saboteurs** ride the same way (Ivans by Borillo,
-      SEALs by IFV or Stallion). Engineer drops, sabotage, rushes and
-      hero drops are one family: who rides, how many, what they do
-      once out, and which way the transport goes. There are three ways,
-      by land, by air and by sea: a ship that beaches (a naval
-      transport with an amphibious `MovementZone`: Voyager, Zubr,
-      Mandjet, Watercat) carries every one of them too, six stormers
-      where a Borillo seats six and a Stallion's SEALs three.
+      Borillo, as MO's "Borillo Rush"; SEALs by Stallion), and
+      **saboteurs** ride the same way (Ivans by Borillo, SEALs by IFV
+      or Stallion). Engineer drops, sabotage, rushes and hero drops are
+      one family: who rides, how many, what they do once out, and which
+      way the transport goes. There are three ways on the surface, by
+      land, by air and by sea: a ship that beaches (a naval transport
+      with an amphibious `MovementZone`: Voyager, Zubr, Mandjet,
+      Watercat) carries every one of them too, six stormers where a
+      Borillo seats six and a Stallion's SEALs three. A transport that
+      tunnels (the Driller) rides the fourth way and no other: by land
+      it raised each of Epsilon's drops a second time, the same Brutes
+      in the same Driller.
     - Across the water: MO's own AI never crossed water with its tanks.
       Its Voyagers and Zubrs sailed as warships, and no team of its
       1,200 used a Mandjet or a Watercat. A **landing** loads one such
@@ -897,14 +928,26 @@ profile may stop at any layer but never skips one (a contract test checks
       tank keeps its distance while it reloads (`KeepRange`, switched
       on for AI houses in the option file): the kept distance is the
       range less a cell (two for infantry), for weapons that reload in
-      60 frames or more, on units that neither dig in nor charge; 26
+      60 frames or more, on units that neither dig in nor charge
+      (`Convert.Deploy` mode toggles included, with
+      `KeepRange.EarlyStopFrame=15` so firers settle a second before
+      reload completes); 34
       weapons qualify (the Zephyr's howitzer, V3 and Ventrex
-      launchers, the Prism tank, Stalkers, Morales, the Virus). Three
+      launchers, the Prism tank, Buratino, Stalkers, Morales, the
+      Virus). Three
       AI howitzers against three tanks that closed on them died in
       place without it and killed none; with it they backed away while
       reloading and killed all three. (3) An idle AI unit looks for a target
       every 14 frames, and 18 on Area Guard, where MO has 27 and 36
-      (`AINormalTargetingDelay` and its kin): the gain is a third of a
+      (`AINormalTargetingDelay` and its kin), while `[General]
+      GatherWhenMCVDeploy=no` and `[AI] AIAutoDeployMCV=yes` and
+      `AIBiasSpawnCell=yes` keep backup MCV deployments from recalling
+      attacking armies across the map (Phobos reads the last two from
+      `[AI]`; written under `[General]` they did nothing), and
+      permanent home emplacements, bunker garrisons and MCV
+      redeployments set their TeamType's `SetRecruitableOnLiberate=0`
+      so other teams never strip them (an integer key: `no` does not
+      parse, and the house's `1` stayed in force): the gain is a third of a
       second in noticing a new enemy, too small to see in a staged
       duel, so only the engine's code vouches for it. It costs no
       speed that shows: a four-AI game with the keys ran 907 ticks of
@@ -1419,7 +1462,17 @@ by air), 50-59 counter triggers, 60-79 counter squads, 80 air support,
 81 miner hunts, 82 air cover (80 to 82 share a craft's number with its
 squadron), 83 interceptors, 84 landings (ten numbers a target, by
 tier), 85 psychic assaults (8551 on, posts), 86 infantry companies, 87
-specialists with armour, 88 support columns, 89 miner guard, 99 MCV. A grand line is
+specialists with armour, 88 support columns, 89 miner guard, 90
+playbook lines, armored surge (9051) and adaptive raids (9062 on), 91
+urban sweeps (9150 sentry patrol), 92 psionic hunters, 93 SEAD strikes
+(9350 on, generators), 94 fortress breakers (9450 on, turtle bypass),
+95 anti-boom raids, 96 amphibious raids (9652 on, river pincers), 97
+subterranean tunnel drops, ambushes (9741 on) and temporal strikes
+(9761 on), 98 tech-upgrade decapitations (9851 on, rapid response), 99
+MCV. Each kind of squad owns its block of numbers (`Series` in
+`families/_base.py`, which holds the blocks' exact bounds), so a count
+of units or buildings that outgrows its block stops the generator
+instead of running into the next kind's numbers. A grand line is
 numbered 50 past its tier's line (`MNTTT0153RU-G`), and an air snipe 50
 past the snipe by land (1951 on). A two-team call's own lead team carries the call's
 number (`MNTTT1202RU-G` leads Russia's tier-2 pincer). A line, siege or

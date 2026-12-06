@@ -22,7 +22,7 @@ from mentara.config import (
 )
 from mentara.doctor import run_doctor
 from mentara.errors import MentaraError
-from mentara.mentalai.generate import RULES_SOURCE, generate_mentalai
+from mentara.mentalai.generator import RULES_SOURCE, generate_mentalai
 from mentara.mix import MIXArchiveOp, MIXFileOp, MIXOp, MIXPatchOp
 from mentara.overlay import (
     MountedWorkspace,

@@ -1,87 +1,106 @@
-"""Role slots: which unit fills each place in a team.
+"""Tactical role slots and crew selection.
 
-A slot is a predicate over a unit's role tags and a score; per country
-and tier the best-scoring unit the country fields fills it. A slot's
-rank becomes its unit's `LeadershipRating`: the member with the highest
-rating leads a team and picks its targets.
+A `Slot` pairs an eligibility predicate over `Unit` role tags with a
+tier-aware scoring function and a global `LeadershipRating` rank. For
+each country and tier, `fill_seats` selects the highest-scoring units
+that fit, deduplicating shared units across slots.
 
-A unit's rating is one number for every team it joins, so the ranks
-order the slots across all teams: the front line 12, artillery 10,
-heroes 9, the screen 8, anti-air 6, support 4.
+Global leadership hierarchy (highest leads the team and picks targets):
+- Vanguard (MBTs, lead warships, armed carriers): 12
+- Artillery & siege batteries: 10
+- Heroes: 9
+- Screen, raiders, strikers, hunters & strike aircraft: 8
+- Mind controllers: 7
+- Anti-air & counter-intel sentries: 6
+- Transports & armour-specific counters: 5
+- Medics, mechanics, detectors & effect disablers: 4
+- Garrison occupiers & saboteurs: 3
+- General infantry & hijackers: 2
+- Engineers & infiltrators: 1
 """
 
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, final
 lazy from collections.abc import Iterable
 
-from mentara.mentalai.catalog import Kind, Role
-from mentara.mentalai.model import Member
+from mentara.mentalai.catalog import TOP_TIER, Kind, Role
+from mentara.mentalai.model import TASK_FORCE_TYPES_MAX, Member
 lazy from mentara.mentalai.catalog import Unit
 lazy from mentara.mentalai.model import Crew
 
 __all__ = [
-    "AA",
-    "AIR",
-    "AIR_EFFECT",
+    "AIR_BOMBER",
+    "AIR_DISABLER",
+    "AIR_INTERCEPTOR",
+    "AIR_STRIKER",
     "AIR_TRANSPORT",
-    "ANY_HERO",
+    "AMPHIBIOUS_ANTI_AIR",
+    "AMPHIBIOUS_RAIDER",
+    "ANTI_AIR",
     "ARTILLERY",
-    "BOMBER",
-    "CONTROLLER",
+    "COMBAT_HERO",
     "DETECTOR",
     "DISABLER",
+    "EMP_BREAKER",
     "ENGINEER",
-    "FAST",
-    "FRONT",
-    "HERO",
+    "FIELD_SUPPORT",
     "HIJACKER",
-    "INFANTRY",
-    "INTERCEPTOR",
+    "INFANTRY_HERO",
+    "INFILTRATOR",
+    "LAND_TRANSPORT",
     "MEDIC",
-    "NAVAL_AA",
+    "MIND_CONTROLLER",
+    "NAVAL_ANTI_AIR",
     "NAVAL_ARTILLERY",
-    "NAVAL_FRONT",
     "NAVAL_HUNTER",
+    "NAVAL_VANGUARD",
     "OCCUPIER",
+    "PSIONIC_HUNTER",
     "RAIDER",
+    "RIFLE_INFANTRY",
+    "SABOTEUR",
     "SCREEN",
     "SEA_TRANSPORT",
+    "SENTRY",
     "SIEGE",
-    "SKY_GUARD",
-    "SPY",
-    "STEALTH",
+    "SKIRMISHER",
+    "STEALTH_RAIDER",
+    "STORM_INFANTRY",
     "STRIKER",
-    "SUPPORT",
     "TANK_HUNTER",
-    "TRANSPORT",
+    "TEMPORAL_STRIKER",
+    "TUNNEL_STRIKER",
+    "TUNNEL_TRANSPORT",
+    "URBAN_CLEARER",
+    "VANGUARD",
+    "WRECKER_HERO",
     "Seats",
     "Slot",
     "counter_slot",
-    "fill",
+    "fill_seats",
 ]
 
-# A TaskForce holds at most six member types (TaskForceClass::Entries).
-_TASK_FORCE_TYPES_MAX: Final[int] = 6
 _COST_MIN: Final[int] = 1
 _SCREEN_RANGE_MIN: Final[float] = 3.0
-_TOP_TIER: Final[int] = 3
 
 type _Score = Callable[[Unit, int], float]
 type _Fits = Callable[[Unit], bool]
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class Slot:
-    """A role in a team.
+    """A tactical seat in a squad.
 
     Attributes:
-        name: What the role is.
-        fits: Whether a unit may fill the slot.
-        score: How well a unit fills it at a tier; the best is taken.
-        rank: The `LeadershipRating` its unit gets.
-        fallback: A looser test, tried when no unit passes `fits`.
+        name: Diagnostic role name.
+        fits: Primary predicate deciding whether a unit qualifies.
+        score: Tier-aware fitness score; higher wins.
+        rank: Global `LeadershipRating` assigned to the chosen unit.
+        fallback: Optional secondary predicate tried when nothing
+            passes `fits`.
     """
 
     name: str
@@ -91,16 +110,10 @@ class Slot:
     fallback: _Fits | None = None
 
 
-# The slots of a team with the count each takes, the leader's first.
 type Seats = tuple[tuple[Slot, int], ...]
 
-
-def _ground(unit: Unit) -> bool:
-    return not unit.roles & {Role.AIRBORNE, Role.NAVAL}
-
-
-# Units with a job of their own never fill a combat slot.
-_NON_COMBAT: Final[frozenset[Role]] = frozenset(
+# Units reserved for dedicated non-line errands never fill combat slots.
+_SPECIAL_DUTY: Final[frozenset[Role]] = frozenset(
     {
         Role.HARVESTER,
         Role.MCV,
@@ -112,8 +125,12 @@ _NON_COMBAT: Final[frozenset[Role]] = frozenset(
 )
 
 
-def _fighter(unit: Unit) -> bool:
-    return _ground(unit) and not unit.roles & _NON_COMBAT
+def _on_ground(unit: Unit) -> bool:
+    return not unit.roles & {Role.AIRBORNE, Role.NAVAL}
+
+
+def _ground_fighter(unit: Unit) -> bool:
+    return _on_ground(unit) and not unit.roles & _SPECIAL_DUTY
 
 
 def _vitality(unit: Unit) -> float:
@@ -124,29 +141,49 @@ def _cost(unit: Unit) -> float:
     return float(max(unit.cost, _COST_MIN))
 
 
-def _front_score(unit: Unit, tier: int) -> float:
-    # Late waves buy the strongest hull; early ones the best value.
-    exponent = 0.0 if tier >= _TOP_TIER else 0.5
+def _cheapest(unit: Unit, _tier: int) -> float:
+    return 1.0 / _cost(unit)
+
+
+def _vanguard_score(unit: Unit, tier: int) -> float:
+    # Top-tier waves buy raw hull power; earlier tiers buy cost-value.
+    exponent = 0.0 if tier >= TOP_TIER else 0.5
     return unit.strength * unit.firepower.vehicle / math.pow(_cost(unit), exponent)
+
+
+def _combat_vehicle(unit: Unit, *, allow_carrier: bool = False) -> bool:
+    # `Gunner` IFVs need a seated passenger (`mounted_carriers`) for
+    # their real weapon, and empty transports carry rank 12 from
+    # carrier squads, so raids exclude both.
+    excluded = {Role.ARTILLERY, Role.HERO, Role.GUNNER}
+    if not allow_carrier:
+        excluded.add(Role.TRANSPORT)
+    return (
+        _ground_fighter(unit)
+        and unit.kind is Kind.VEHICLE
+        and unit.has(Role.ARMED)
+        and bool(unit.roles & {Role.ANTI_ARMOR, Role.GENERALIST})
+        and not unit.roles & excluded
+    )
 
 
 def _screen_fits(unit: Unit) -> bool:
     fire = unit.firepower
     return (
-        _fighter(unit)
-        and unit.has(Role.GUN)
+        _ground_fighter(unit)
+        and unit.has(Role.ARMED)
         and fire.range >= _SCREEN_RANGE_MIN
         and (
             unit.has(Role.ANTI_INFANTRY)
-            or (unit.has(Role.DUAL) and fire.infantry >= fire.vehicle)
+            or (unit.has(Role.GENERALIST) and fire.infantry >= fire.vehicle)
         )
-        and not unit.roles & {Role.ARTILLERY, Role.HERO, Role.TRANSPORT}
+        and not unit.roles & {Role.ARTILLERY, Role.HERO, Role.TRANSPORT, Role.GUNNER}
     )
 
 
-def _aa_score(unit: Unit, _tier: int) -> float:
-    double = 2.0 if unit.has(Role.AA_ONLY) else 1.0
-    return unit.firepower.air / _cost(unit) * _vitality(unit) * double
+def _anti_air_score(unit: Unit, _tier: int) -> float:
+    dedicated = 2.0 if unit.has(Role.ANTI_AIR_ONLY) else 1.0
+    return unit.firepower.air / _cost(unit) * _vitality(unit) * dedicated
 
 
 def _artillery_score(unit: Unit, _tier: int) -> float:
@@ -160,77 +197,14 @@ def _siege_score(unit: Unit, _tier: int) -> float:
     return fire.range * fire.building * _vitality(unit) / _cost(unit)
 
 
-def _cheapest(unit: Unit, _tier: int) -> float:
-    return 1 / _cost(unit)
+# --- Line, Escort & Base Security ------------------------------------
 
-
-def _armed_vehicle(unit: Unit) -> bool:
-    return (
-        _fighter(unit)
-        and unit.kind is Kind.VEHICLE
-        and unit.has(Role.GUN)
-        and bool(unit.roles & {Role.ANTI_ARMOUR, Role.DUAL})
-        and not unit.roles & {Role.ARTILLERY, Role.HERO}
-    )
-
-
-# Takes enemy units for the team (`MindControlDecision`): the side's
-# mind controllers, sturdiest for their cost first.
-CONTROLLER: Final[Slot] = Slot(
-    "controller",
-    lambda u: (
-        _ground(u)
-        and u.has(Role.MIND_CONTROL)
-        and not u.roles & (_NON_COMBAT | {Role.HERO})
-    ),
-    lambda u, _t: u.strength / _cost(u),
-    rank=7,
-)
-# Disables, freezes, marks or buffs: effect specialists without a gun
-# first, as MO pairs its painters, freezers and disablers with armour.
-DISABLER: Final[Slot] = Slot(
-    "disabler",
-    lambda u: (
-        _fighter(u)
-        and u.has(Role.EFFECT)
-        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.BOMBER}
-    ),
-    lambda u, _t: _vitality(u) / _cost(u) * (1.0 if u.has(Role.GUN) else 3.0),
-    rank=4,
-)
-# Plants timed bombs on buildings and vehicles.
-BOMBER: Final[Slot] = Slot(
-    "bomber",
-    lambda u: (
-        u.kind is Kind.INFANTRY
-        and _ground(u)
-        and u.has(Role.BOMBER)
-        and not u.roles & {Role.HERO, Role.INFILTRATOR}
-    ),
-    _cheapest,
-    rank=3,
-)
-# Any hero that fights, by what it hurts.
-ANY_HERO: Final[Slot] = Slot(
-    "any hero",
-    lambda u: (
-        u.has(Role.HERO)
-        and bool(u.roles & {Role.GUN, Role.EFFECT})
-        and not u.roles & _NON_COMBAT
-    ),
-    lambda u, _t: (
-        u.strength + u.firepower.infantry + u.firepower.vehicle + u.firepower.building
-    ),
-    rank=9,
-)
-# A side with no main battle tank at a tier leads with its best armed
-# combat vehicle instead, an armed carrier included.
-FRONT: Final[Slot] = Slot(
-    "front",
-    lambda u: _fighter(u) and u.has(Role.MBT) and not u.has(Role.HERO),
-    _front_score,
+VANGUARD: Final[Slot] = Slot(
+    "vanguard",
+    lambda u: _ground_fighter(u) and u.has(Role.MBT) and not u.has(Role.HERO),
+    _vanguard_score,
     rank=12,
-    fallback=_armed_vehicle,
+    fallback=lambda u: _combat_vehicle(u, allow_carrier=True),
 )
 SCREEN: Final[Slot] = Slot(
     "screen",
@@ -238,148 +212,360 @@ SCREEN: Final[Slot] = Slot(
     lambda u, _t: u.firepower.infantry / _cost(u) * _vitality(u),
     rank=8,
 )
-AA: Final[Slot] = Slot(
-    "aa",
-    lambda u: (
-        _fighter(u) and u.has(Role.AA) and not u.roles & {Role.HERO, Role.TRANSPORT}
-    ),
-    _aa_score,
-    rank=6,
-)
-# Anti-air that stays home for aircraft: anti-air-only units first.
-SKY_GUARD: Final[Slot] = Slot("sky guard", AA.fits, _aa_score, rank=6)
-ARTILLERY: Final[Slot] = Slot(
-    "artillery",
-    lambda u: _fighter(u) and u.has(Role.ARTILLERY) and not u.has(Role.HERO),
-    _artillery_score,
-    rank=10,
-)
-SIEGE: Final[Slot] = Slot(
-    "siege",
-    lambda u: _fighter(u) and u.has(Role.SIEGE) and not u.has(Role.HERO),
-    _siege_score,
-    rank=10,
-)
-SUPPORT: Final[Slot] = Slot(
-    "support",
-    lambda u: _fighter(u) and bool(u.roles & {Role.HEALER, Role.REPAIRER}),
-    _cheapest,
-    rank=4,
-)
-# Heals the infantry beside it.
-MEDIC: Final[Slot] = Slot(
-    "medic",
-    lambda u: _fighter(u) and u.kind is Kind.INFANTRY and u.has(Role.HEALER),
-    _cheapest,
-    rank=4,
-)
-# Infantry that stops armour, for a team with no tank in it.
 TANK_HUNTER: Final[Slot] = Slot(
     "tank hunter",
     lambda u: (
         u.kind is Kind.INFANTRY
-        and _fighter(u)
-        and u.has(Role.GUN)
+        and _ground_fighter(u)
+        and u.has(Role.ARMED)
         and u.firepower.vehicle > 0
         and not u.has(Role.HERO)
     ),
     lambda u, _t: u.firepower.vehicle * _vitality(u) / _cost(u),
     rank=8,
 )
+ANTI_AIR: Final[Slot] = Slot(
+    "anti-air",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.ANTI_AIR)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    _anti_air_score,
+    rank=6,
+)
+FIELD_SUPPORT: Final[Slot] = Slot(
+    "field support",
+    lambda u: _ground_fighter(u) and bool(u.roles & {Role.HEALER, Role.REPAIRER}),
+    _cheapest,
+    rank=4,
+)
+MEDIC: Final[Slot] = Slot(
+    "medic",
+    lambda u: _ground_fighter(u) and u.kind is Kind.INFANTRY and u.has(Role.HEALER),
+    _cheapest,
+    rank=4,
+)
 DETECTOR: Final[Slot] = Slot(
     "detector",
     lambda u: (
-        _fighter(u)
-        and u.has(Role.DETECTOR, Role.GUN)
+        _ground_fighter(u)
+        and u.has(Role.DETECTOR, Role.ARMED)
         and u.firepower.range >= _SCREEN_RANGE_MIN
-        and not u.has(Role.HERO)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
     lambda u, _t: (u.firepower.infantry + u.firepower.vehicle) / _cost(u),
     rank=4,
 )
-HERO: Final[Slot] = Slot(
-    "hero",
-    lambda u: u.kind is Kind.INFANTRY and _fighter(u) and u.has(Role.HERO, Role.GUN),
-    lambda u, _t: u.firepower.infantry + u.firepower.vehicle + u.firepower.building,
-    rank=9,
+SENTRY: Final[Slot] = Slot(
+    "sentry",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.DISGUISE_DETECTOR, Role.ARMED)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    lambda u, _t: (
+        u.speed * (u.firepower.infantry + u.firepower.vehicle + 10.0) / _cost(u)
+    ),
+    rank=6,
 )
+
+# --- Fire Support, Breakers & Psionics -------------------------------
+
+ARTILLERY: Final[Slot] = Slot(
+    "artillery",
+    lambda u: _ground_fighter(u) and u.has(Role.ARTILLERY) and not u.has(Role.HERO),
+    _artillery_score,
+    rank=10,
+)
+SIEGE: Final[Slot] = Slot(
+    "siege",
+    lambda u: _ground_fighter(u) and u.has(Role.SIEGE) and not u.has(Role.HERO),
+    _siege_score,
+    rank=10,
+)
+URBAN_CLEARER: Final[Slot] = Slot(
+    "urban clearer",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.ANTI_GARRISON, Role.ARMED)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    lambda u, _t: (
+        (u.firepower.building + u.firepower.infantry) * _vitality(u) / _cost(u)
+    ),
+    rank=8,
+)
+DISABLER: Final[Slot] = Slot(
+    "disabler",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.EFFECT)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
+    ),
+    lambda u, _t: _vitality(u) / _cost(u) * (1.0 if u.has(Role.ARMED) else 3.0),
+    rank=4,
+)
+EMP_BREAKER: Final[Slot] = Slot(
+    "emp breaker",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.EMP)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
+    ),
+    lambda u, _t: (u.firepower.range + 1.0) * _vitality(u) / _cost(u),
+    rank=4,
+    fallback=DISABLER.fits,
+)
+MIND_CONTROLLER: Final[Slot] = Slot(
+    "mind controller",
+    lambda u: (
+        _on_ground(u)
+        and u.has(Role.MIND_CONTROL)
+        and not u.roles & (_SPECIAL_DUTY | {Role.HERO})
+    ),
+    lambda u, _t: u.strength / _cost(u),
+    rank=7,
+)
+PSIONIC_HUNTER: Final[Slot] = Slot(
+    "psionic hunter",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.PSIONIC_IMMUNE, Role.ARMED)
+        and u.firepower.building > 0
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    lambda u, _t: (
+        (max(u.firepower.infantry, u.firepower.vehicle) + u.firepower.building)
+        * _vitality(u)
+        / _cost(u)
+    ),
+    rank=8,
+    fallback=lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.PSIONIC_IMMUNE, Role.ARMED)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+)
+
+# --- Mobile Raids & Special Locomotion -------------------------------
+
 RAIDER: Final[Slot] = Slot(
     "raider",
-    _armed_vehicle,
+    _combat_vehicle,
     lambda u, _t: u.firepower.vehicle * u.speed / _cost(u),
     rank=8,
 )
-# The fastest armed units that hurt buildings, for feints that must
-# outrun the response.
-FAST: Final[Slot] = Slot(
-    "fast",
+STRIKER: Final[Slot] = Slot(
+    "striker",
+    lambda u: _combat_vehicle(u) and u.firepower.building > 0,
+    lambda u, _t: u.firepower.building * u.speed / _cost(u),
+    rank=8,
+)
+SKIRMISHER: Final[Slot] = Slot(
+    "skirmisher",
     lambda u: (
-        _fighter(u)
-        and u.has(Role.GUN)
+        _ground_fighter(u)
+        and u.has(Role.ARMED)
         and u.firepower.building > 0
-        and not u.roles & {Role.ARTILLERY, Role.HERO}
+        and not u.roles & {Role.ARTILLERY, Role.HERO, Role.TRANSPORT, Role.GUNNER}
     ),
     lambda u, _t: (
         u.speed * max(u.firepower.infantry, u.firepower.vehicle) / math.sqrt(_cost(u))
     ),
     rank=8,
 )
-# Fast vehicles that hurt buildings, for factory blitzes and power
-# raids; a raider only needs to hurt vehicles (harvesters).
-STRIKER: Final[Slot] = Slot(
-    "striker",
-    lambda u: _armed_vehicle(u) and u.firepower.building > 0,
-    lambda u, _t: u.firepower.building * u.speed / _cost(u),
-    rank=8,
-)
-STEALTH: Final[Slot] = Slot(
-    "stealth",
-    lambda u: _fighter(u) and u.has(Role.STEALTH, Role.GUN) and not u.has(Role.HERO),
+STEALTH_RAIDER: Final[Slot] = Slot(
+    "stealth raider",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.STEALTH, Role.ARMED)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
     lambda u, _t: (u.firepower.vehicle + u.firepower.building) / _cost(u),
     rank=8,
 )
-AIR: Final[Slot] = Slot(
-    "air",
+AMPHIBIOUS_RAIDER: Final[Slot] = Slot(
+    "amphibious raider",
     lambda u: (
-        u.has(Role.AIRBORNE, Role.GUN)
-        and not u.roles & (_NON_COMBAT | {Role.HERO, Role.NAVAL})
+        _ground_fighter(u)
+        and u.has(Role.AMPHIBIOUS, Role.ARMED)
+        and (u.firepower.building > 0 or u.firepower.vehicle > 0)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    lambda u, _t: (
+        (u.firepower.building + u.firepower.vehicle) * u.speed * _vitality(u) / _cost(u)
+    ),
+    rank=8,
+)
+AMPHIBIOUS_ANTI_AIR: Final[Slot] = Slot(
+    "amphibious anti-air",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.AMPHIBIOUS, Role.ANTI_AIR)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    _anti_air_score,
+    rank=6,
+)
+TUNNEL_STRIKER: Final[Slot] = Slot(
+    "tunnel striker",
+    lambda u: (
+        _ground_fighter(u)
+        and u.has(Role.SUBTERRANEAN, Role.ARMED)
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER}
+    ),
+    lambda u, _t: (
+        (u.firepower.vehicle + u.firepower.building) * _vitality(u) / _cost(u)
+    ),
+    rank=8,
+)
+TEMPORAL_STRIKER: Final[Slot] = Slot(
+    "temporal striker",
+    lambda u: (
+        _ground_fighter(u)
+        and bool(u.roles & {Role.TEMPORAL, Role.TELEPORTER})
+        and bool(u.roles & {Role.ARMED, Role.EFFECT})
+        and not u.roles & {Role.HERO, Role.TRANSPORT, Role.GUNNER, Role.BOMBER}
+    ),
+    lambda u, _t: (
+        (u.firepower.range + 1.0)
+        * _vitality(u)
+        / _cost(u)
+        * (3.0 if u.has(Role.TEMPORAL) else 1.0)
+    ),
+    rank=8,
+)
+
+# --- Heroes ----------------------------------------------------------
+
+COMBAT_HERO: Final[Slot] = Slot(
+    "combat hero",
+    lambda u: (
+        u.has(Role.HERO)
+        and bool(u.roles & {Role.ARMED, Role.EFFECT})
+        and not u.roles & _SPECIAL_DUTY
+    ),
+    lambda u, _t: (
+        u.strength + u.firepower.infantry + u.firepower.vehicle + u.firepower.building
+    ),
+    rank=9,
+)
+INFANTRY_HERO: Final[Slot] = Slot(
+    "infantry hero",
+    lambda u: (
+        u.kind is Kind.INFANTRY and _ground_fighter(u) and u.has(Role.HERO, Role.ARMED)
+    ),
+    lambda u, _t: u.firepower.infantry + u.firepower.vehicle + u.firepower.building,
+    rank=9,
+)
+WRECKER_HERO: Final[Slot] = Slot(
+    "wrecker hero",
+    lambda u: INFANTRY_HERO.fits(u) and u.firepower.building > 0,
+    lambda u, _t: u.firepower.building,
+    rank=INFANTRY_HERO.rank,
+)
+
+# --- Infantry, Saboteurs & Covert Agents -----------------------------
+
+RIFLE_INFANTRY: Final[Slot] = Slot(
+    "rifle infantry",
+    lambda u: u.kind is Kind.INFANTRY and _ground_fighter(u) and not u.has(Role.HERO),
+    _cheapest,
+    rank=2,
+)
+STORM_INFANTRY: Final[Slot] = Slot(
+    "storm infantry",
+    lambda u: RIFLE_INFANTRY.fits(u) and u.firepower.building > 0,
+    lambda u, _t: u.firepower.building * u.strength / _cost(u),
+    rank=SCREEN.rank,
+)
+OCCUPIER: Final[Slot] = Slot(
+    "occupier",
+    lambda u: (
+        u.kind is Kind.INFANTRY
+        and _ground_fighter(u)
+        and u.has(Role.OCCUPIER, Role.ARMED)
+    ),
+    lambda u, _t: max(u.firepower.infantry, u.firepower.vehicle) / _cost(u),
+    rank=3,
+)
+SABOTEUR: Final[Slot] = Slot(
+    "saboteur",
+    lambda u: (
+        u.kind is Kind.INFANTRY
+        and _on_ground(u)
+        and u.has(Role.BOMBER)
+        and not u.roles & {Role.HERO, Role.INFILTRATOR}
+    ),
+    _cheapest,
+    rank=3,
+)
+ENGINEER: Final[Slot] = Slot(
+    "engineer",
+    lambda u: u.kind is Kind.INFANTRY and u.has(Role.ENGINEER),
+    _cheapest,
+    rank=1,
+)
+INFILTRATOR: Final[Slot] = Slot(
+    "infiltrator",
+    lambda u: u.kind is Kind.INFANTRY and u.has(Role.INFILTRATOR),
+    _cheapest,
+    rank=1,
+)
+HIJACKER: Final[Slot] = Slot(
+    "hijacker",
+    lambda u: u.kind is Kind.INFANTRY and u.has(Role.HIJACKER),
+    _cheapest,
+    rank=2,
+)
+
+# --- Air Power -------------------------------------------------------
+
+AIR_STRIKER: Final[Slot] = Slot(
+    "air striker",
+    lambda u: (
+        u.has(Role.AIRBORNE, Role.ARMED)
+        and not u.roles & (_SPECIAL_DUTY | {Role.HERO, Role.NAVAL})
     ),
     lambda u, _t: (
         max(u.firepower.infantry, u.firepower.vehicle, u.firepower.building) / _cost(u)
     ),
     rank=8,
 )
-# A craft whose weapon carries an effect and no damage: it flies with
-# the craft that do the damage.
-AIR_EFFECT: Final[Slot] = Slot(
-    "air effect",
+AIR_BOMBER: Final[Slot] = Slot(
+    "air bomber",
+    lambda u: AIR_STRIKER.fits(u) and u.firepower.building > 0,
+    lambda u, _t: u.firepower.building * u.strength,
+    rank=AIR_STRIKER.rank,
+)
+AIR_DISABLER: Final[Slot] = Slot(
+    "air disabler",
     lambda u: (
         u.has(Role.AIRBORNE, Role.EFFECT)
-        and not u.roles & (_NON_COMBAT | {Role.GUN, Role.HERO, Role.NAVAL})
+        and not u.roles & (_SPECIAL_DUTY | {Role.ARMED, Role.HERO, Role.NAVAL})
     ),
     lambda u, _t: _vitality(u) / _cost(u),
     rank=4,
 )
-# The craft that shoots most aircraft down for its cost, and catches
-# them.
-INTERCEPTOR: Final[Slot] = Slot(
-    "interceptor",
+AIR_INTERCEPTOR: Final[Slot] = Slot(
+    "air interceptor",
     lambda u: (
-        u.has(Role.AIRBORNE)
-        and u.firepower.air > 0
-        and not u.roles & (_NON_COMBAT | {Role.HERO, Role.NAVAL, Role.TRANSPORT})
+        u.has(Role.AIRBORNE, Role.ANTI_AIR)
+        and not u.roles & (_SPECIAL_DUTY | {Role.HERO, Role.NAVAL, Role.TRANSPORT})
     ),
     lambda u, _t: u.firepower.air * u.speed / _cost(u),
     rank=8,
 )
-# Leads a fleet against the shore: a ship that cannot hurt a building
-# hunts other ships instead.
-NAVAL_FRONT: Final[Slot] = Slot(
-    "naval front",
+
+# --- Naval Power -----------------------------------------------------
+
+NAVAL_VANGUARD: Final[Slot] = Slot(
+    "naval vanguard",
     lambda u: (
-        u.has(Role.NAVAL, Role.GUN)
+        u.has(Role.NAVAL, Role.ARMED)
         and u.firepower.building > 0
-        and not u.roles & (_NON_COMBAT | {Role.TRANSPORT})
+        and not u.roles & (_SPECIAL_DUTY | {Role.TRANSPORT})
     ),
     lambda u, _t: (
         u.strength
@@ -391,105 +577,86 @@ NAVAL_FRONT: Final[Slot] = Slot(
 NAVAL_HUNTER: Final[Slot] = Slot(
     "naval hunter",
     lambda u: (
-        u.has(Role.NAVAL, Role.GUN)
-        and bool(u.roles & {Role.ANTI_ARMOUR, Role.DUAL})
-        and not u.roles & (_NON_COMBAT | {Role.TRANSPORT, Role.ARTILLERY})
+        u.has(Role.NAVAL, Role.ARMED)
+        and bool(u.roles & {Role.ANTI_ARMOR, Role.GENERALIST})
+        and not u.roles & (_SPECIAL_DUTY | {Role.TRANSPORT, Role.ARTILLERY})
     ),
     lambda u, _t: u.firepower.vehicle * _vitality(u) / _cost(u),
     rank=12,
 )
-NAVAL_AA: Final[Slot] = Slot(
-    "naval aa",
-    lambda u: u.has(Role.NAVAL, Role.AA) and not u.roles & _NON_COMBAT,
-    _aa_score,
-    rank=6,
-)
-# Shells the shore: a long-range torpedo boat is no artillery here.
 NAVAL_ARTILLERY: Final[Slot] = Slot(
     "naval artillery",
     lambda u: (
         u.has(Role.NAVAL, Role.ARTILLERY)
         and u.firepower.building > 0
-        and not u.roles & _NON_COMBAT
+        and not u.roles & _SPECIAL_DUTY
     ),
     _siege_score,
     rank=10,
 )
-ENGINEER: Final[Slot] = Slot(
-    "engineer",
-    lambda u: u.kind is Kind.INFANTRY and u.has(Role.ENGINEER),
-    _cheapest,
-    rank=1,
+NAVAL_ANTI_AIR: Final[Slot] = Slot(
+    "naval anti-air",
+    lambda u: u.has(Role.NAVAL, Role.ANTI_AIR) and not u.roles & _SPECIAL_DUTY,
+    _anti_air_score,
+    rank=6,
 )
-SPY: Final[Slot] = Slot(
-    "spy",
-    lambda u: u.kind is Kind.INFANTRY and u.has(Role.INFILTRATOR),
-    _cheapest,
-    rank=1,
-)
-HIJACKER: Final[Slot] = Slot(
-    "hijacker",
-    lambda u: u.kind is Kind.INFANTRY and u.has(Role.HIJACKER),
-    _cheapest,
-    rank=2,
-)
-OCCUPIER: Final[Slot] = Slot(
-    "occupier",
+
+# --- Cross-Domain Transports -----------------------------------------
+
+# Each route has transports of its own: one that tunnels rides the
+# tunnel route, not this one.
+LAND_TRANSPORT: Final[Slot] = Slot(
+    "land transport",
     lambda u: (
-        u.kind is Kind.INFANTRY and _fighter(u) and u.has(Role.OCCUPIER, Role.GUN)
-    ),
-    lambda u, _t: max(u.firepower.infantry, u.firepower.vehicle) / _cost(u),
-    rank=3,
-)
-INFANTRY: Final[Slot] = Slot(
-    "infantry",
-    lambda u: u.kind is Kind.INFANTRY and _fighter(u) and not u.has(Role.HERO),
-    _cheapest,
-    rank=2,
-)
-TRANSPORT: Final[Slot] = Slot(
-    "transport",
-    lambda u: (
-        _ground(u)
+        _on_ground(u)
         and u.kind is Kind.VEHICLE
         and u.has(Role.TRANSPORT)
         and u.size_limit > 0
-        and not u.roles & _NON_COMBAT
+        and not u.roles & (_SPECIAL_DUTY | {Role.SUBTERRANEAN})
     ),
     lambda u, _t: u.passengers * u.speed * _vitality(u) / _cost(u),
     rank=5,
 )
-# An aircraft that carries infantry: the faster and roomier the better.
 AIR_TRANSPORT: Final[Slot] = Slot(
     "air transport",
     lambda u: u.has(Role.AIRBORNE, Role.TRANSPORT) and u.size_limit > 0,
     lambda u, _t: u.passengers * u.speed,
     rank=5,
 )
-# A ship that beaches: it carries a landing party across the water and
-# sets it down on the shore.
 SEA_TRANSPORT: Final[Slot] = Slot(
     "sea transport",
     lambda u: (
         u.has(Role.NAVAL, Role.TRANSPORT, Role.AMPHIBIOUS)
         and u.size_limit > 0
-        and not u.roles & _NON_COMBAT
+        and not u.roles & _SPECIAL_DUTY
     ),
-    TRANSPORT.score,
+    LAND_TRANSPORT.score,
+    rank=5,
+)
+TUNNEL_TRANSPORT: Final[Slot] = Slot(
+    "tunnel transport",
+    lambda u: (
+        _on_ground(u)
+        and u.kind is Kind.VEHICLE
+        and u.has(Role.SUBTERRANEAN, Role.TRANSPORT)
+        and u.size_limit > 0
+        and not u.roles & _SPECIAL_DUTY
+    ),
+    LAND_TRANSPORT.score,
     rank=5,
 )
 
 
 def counter_slot(armor: str, *, airborne: bool, naval: bool) -> Slot:
-    """The slot for units that kill one armour best for their cost.
+    """Build a slot scoring units by cost-adjusted DPS vs one armour.
 
     Args:
-        armor: The target's armour, lower-case.
-        airborne: Whether the target flies: anti-air weapons count.
-        naval: Whether the target is a ship: our ships fill the slot.
+        armor: Target armour type name, lower-case.
+        airborne: Whether the target flies (uses anti-air firepower).
+        naval: Whether the target is a ship (selects warships).
 
     Returns:
-        The slot.
+        The specialized counter `Slot`.
     """
 
     def damage(unit: Unit) -> float:
@@ -498,13 +665,15 @@ def counter_slot(armor: str, *, airborne: bool, naval: bool) -> Slot:
         return table.get(armor, 0.0)
 
     def fits(unit: Unit) -> bool:
-        if unit.roles & (_NON_COMBAT | {Role.HERO, Role.TRANSPORT}):
+        if unit.roles & (_SPECIAL_DUTY | {Role.HERO, Role.TRANSPORT, Role.GUNNER}):
             return False
-        place = unit.has(Role.NAVAL) if naval else _ground(unit)
+        if airborne and not unit.has(Role.ANTI_AIR):
+            return False
+        if not airborne and not unit.has(Role.ARMED):
+            return False
+        place = unit.has(Role.NAVAL) if naval else _on_ground(unit)
         return place and damage(unit) > 0
 
-    # A unit's rating is global: a counter must not outrank the front
-    # line in the mixed teams the same unit joins.
     return Slot(
         f"counter {armor}",
         fits,
@@ -513,7 +682,7 @@ def counter_slot(armor: str, *, airborne: bool, naval: bool) -> Slot:
     )
 
 
-def fill(
+def fill_seats(
     seats: Seats,
     units: Iterable[Unit],
     tier: int,
@@ -521,26 +690,25 @@ def fill(
     required: Iterable[Slot] = (),
     rank: int = 0,
 ) -> Crew | None:
-    """Fill a team's slots from the units a country fields.
+    """Fill a squad's seats from the units a country fields.
 
-    Each slot takes its best-scoring unit; a unit already chosen for an
-    earlier slot adds to that member instead of a new type. A detector
-    slot is skipped when a chosen unit already detects.
+    Each seat selects its highest-scoring candidate; a unit already
+    selected by an earlier seat merges its count and keeps the higher
+    leadership rank. `DETECTOR` is skipped when another chosen unit
+    already carries sensors.
 
     Args:
-        seats: Slots and their counts, in leading order.
-        units: The units to choose from.
-        tier: The tier the team is built for.
-        required: Slots that must be filled.
-        rank: Take each slot's rank-th best unit (0 is the best), or its
-            last when it has fewer: variants of one team.
+        seats: Ordered `(Slot, count)` pairs, vanguard first.
+        units: Candidate units available to the country.
+        tier: Tier the squad is built for.
+        required: Slots that must be filled for the squad to form.
+        rank: Variant index (`0` = best choice, `1` = second-best, ...).
 
     Returns:
-        The members, the highest-ranked first, or None when a required
-        slot stays empty or nothing fits.
+        Sorted `Crew` (highest rank first), or `None` if a required
+        slot cannot be filled (no unit fits it, or the six member
+        types a TaskForce holds are taken) or no seats match.
     """
-    # A player's version is converted to its AI twin for the AI; only
-    # the twin is fielded.
     pool = tuple(u for u in units if not u.has(Role.PLAYER_VERSION))
     needed = frozenset(required)
     chosen: dict[str, Member] = {}
@@ -559,7 +727,11 @@ def fill(
         ordered = sorted(candidates, key=lambda u: (slot.score(u, tier), u.id))
         best = ordered[max(len(ordered) - 1 - rank, 0)]
         seated = chosen.get(best.id)
-        if seated is None and len(chosen) >= _TASK_FORCE_TYPES_MAX:
+        if seated is None and len(chosen) >= TASK_FORCE_TYPES_MAX:
+            # No room for a seventh type: a squad that needs this seat
+            # does not form without it.
+            if slot in needed:
+                return None
             continue
         chosen[best.id] = (
             Member(count, best, slot.rank)
